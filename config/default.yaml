@@ -1,0 +1,50 @@
+
+schema_version: 1
+gnss:
+  port: /dev/ttyAMA0
+  baud: 115200
+  timeout_s: 1.0
+  max_fix_age_s: 3.0
+thrusters:
+  pwm_channel_left: 0
+  pwm_channel_right: 1
+  pwm_frequency_hz: 50
+  min_pulse_us: 1100
+  neutral_pulse_us: 1500
+  max_pulse_us: 1900
+echo_sounder:
+  port: /dev/ttyUSB0
+  baud: 9600
+  max_sample_age_s: 2.0
+battery:
+  i2c_bus: 1
+  i2c_address: 0x40
+  low_voltage_threshold_v: 21.0
+  critical_voltage_threshold_v: 19.5
+control:
+  heading_kp: 1.2
+  heading_ki: 0.02
+  heading_kd: 0.15
+  loop_rate_hz: 10.0
+  max_thrust_pct: 80.0
+mission:
+  line_spacing_m: 5.0
+  planned_speed_mps: 1.5
+  waypoint_capture_radius_m: 1.5
+logging:
+  directory: ./logs
+  max_file_mb: 20
+  backup_count: 10
+  level: INFO
+telemetry:
+  host: 0.0.0.0
+  port: 14550
+  send_rate_hz: 2.0
+safety:
+  watchdog_period_s: 0.5
+  gnss_timeout_s: 5.0
+  echo_sounder_timeout_s: 5.0
+  comms_timeout_s: 10.0
+simulation:
+  enabled: false
+  seed: 42

@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+logs/*.log*
+output/reports/*.json
+missions/planned/*.kml
+database/usv.db
+.pytest_cache/
+.mypy_cache/
+*.egg-info/
+build/
+dist/
