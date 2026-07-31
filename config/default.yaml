@@ -1,4 +1,3 @@
-
 schema_version: 1
 gnss:
   port: /dev/ttyAMA0
