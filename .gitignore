@@ -3,10 +3,16 @@ __pycache__/
 *.pyc
 logs/*.log*
 output/reports/*.json
+output/video/
 missions/planned/*.kml
+missions/completed/
 database/usv.db
+database/*.db-wal
+database/*.db-shm
 .pytest_cache/
 .mypy_cache/
+.ruff_cache/
+.coverage
 *.egg-info/
 build/
 dist/

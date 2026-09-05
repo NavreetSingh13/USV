@@ -10,6 +10,11 @@ and the real HAL drivers implemented as the Protocols in `usv.hal.interfaces`.
 > build. Any claim of "commercial-ready" is invalid until the items below are
 > validated on the actual hardware and the real drivers are implemented.
 
+> Current status: see [`FINAL_ENGINEERING_VERIFICATION_REPORT.md`](FINAL_ENGINEERING_VERIFICATION_REPORT.md)
+> and [`HARDWARE_READINESS.md`](HARDWARE_READINESS.md). This document is the
+> authoritative ledger of *unverified* physical parameters — every row below
+> remains a `TODO(HARDWARE_VALIDATION)` until measured on real hardware.
+
 ---
 
 ## 1. GNSS — RadioLink M10N (SE100)

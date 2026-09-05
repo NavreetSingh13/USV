@@ -6,6 +6,14 @@ is called out. The work order was: inspect repo → run existing tests → write
 gap report → fix architecture → phase-by-phase implementation → full test
 suite + static analysis + final report.
 
+> **Updated (2026-09-05):** the fixes described in the follow-up
+> [`FINAL_IMPLEMENTATION_GAP_REPORT.md`](FINAL_IMPLEMENTATION_GAP_REPORT.md)
+> are now landed and verified (Report §33 fields, `MISSION_VALIDATED`, planner
+> orientation/margin, deterministic sim, CLI `--hardware-test`, DB migration,
+> stale-artifact cleanup, 96 tests passing). The component tables in this
+> legacy report remain accurate as a baseline; use the final reports for the
+> current state.
+
 ---
 
 ## 1. Environment

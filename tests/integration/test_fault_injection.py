@@ -71,6 +71,47 @@ def test_battery_low_triggers_failsafe(tmp_path):
     assert st in (VehicleState.FAILSAFE, VehicleState.SAFE_HOLD)
 
 
+def test_battery_failsafe_is_deterministic(tmp_path):
+    results = []
+    for seed in (11, 11, 11):
+        executor, hw = _make_executor(tmp_path, ceed=seed)
+        hw.inject_battery_low = True
+        st = _run(executor, hw, 120)
+        results.append(st)
+    assert results[0] == results[1] == results[2]
+    assert results[0] in (VehicleState.FAILSAFE, VehicleState.SAFE_HOLD)
+
+
+def test_echo_fault_triggers_failsafe_deterministic(tmp_path):
+    results = []
+    for _ in range(3):
+        executor, hw = _make_executor(tmp_path, ceed=42)
+        hw.inject_echo_fault = True
+        st = _run(executor, hw, 300)
+        results.append(st)
+    assert results[0] == results[1] == results[2]
+    assert results[0] in (VehicleState.FAILSAFE, VehicleState.SAFE_HOLD)
+
+
+def test_gnss_fault_step_count_deterministic(tmp_path):
+    def step_count():
+        executor, hw = _make_executor(tmp_path, ceed=7)
+        hw.inject_gnss_fault = True
+        executor.start()
+        executor.begin_mission()
+        for i in range(200):
+            st = executor.step(dt=0.1)
+            hw.step(executor._thrusters.last_left, executor._thrusters.last_right, 0.1)
+            if st in (VehicleState.FAILSAFE, VehicleState.SAFE_HOLD):
+                return i
+        return -1
+
+    first = step_count()
+    second = step_count()
+    assert first == second
+    assert first >= 0
+
+
 def test_echo_fault_triggers_failsafe(tmp_path):
     executor, hw = _make_executor(tmp_path)
     hw.inject_echo_fault = True
