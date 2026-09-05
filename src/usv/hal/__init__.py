@@ -1,17 +1,37 @@
 from .interfaces import (
+    BatteryMonitorInterface,
+    CameraInterface,
+    CompassInterface,
+    EchoSounderInterface,
+    EStopInterface,
     GNSSInterface,
     ThrusterInterface,
-    EchoSounderInterface,
-    BatteryMonitorInterface,
-    EStopInterface,
 )
-from .simulated import SimulatedHardware
+from .simulated import (
+    SimBattery,
+    SimCamera,
+    SimCompass,
+    SimEchoSounder,
+    SimEStop,
+    SimGNSS,
+    SimThrusters,
+    SimulatedHardware,
+)
 
 __all__ = [
-    "GNSSInterface",
-    "ThrusterInterface",
-    "EchoSounderInterface",
     "BatteryMonitorInterface",
+    "CameraInterface",
+    "CompassInterface",
     "EStopInterface",
+    "EchoSounderInterface",
+    "GNSSInterface",
+    "SimBattery",
+    "SimCamera",
+    "SimCompass",
+    "SimEStop",
+    "SimEchoSounder",
+    "SimGNSS",
+    "SimThrusters",
     "SimulatedHardware",
+    "ThrusterInterface",
 ]

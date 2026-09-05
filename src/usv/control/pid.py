@@ -4,6 +4,7 @@ Pure logic, no hardware/time-of-day dependency beyond an injected dt,
 which makes this trivially unit-testable and reusable for heading,
 speed, or any other closed-loop control variable.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -30,9 +31,13 @@ class PIDController:
             raise ValueError("dt must be > 0")
 
         self._integral += error * dt
-        self._integral = max(-self.integral_limit, min(self.integral_limit, self._integral))
+        self._integral = max(
+            -self.integral_limit, min(self.integral_limit, self._integral)
+        )
 
-        derivative = 0.0 if self._prev_error is None else (error - self._prev_error) / dt
+        derivative = (
+            0.0 if self._prev_error is None else (error - self._prev_error) / dt
+        )
         self._prev_error = error
 
         output = self.kp * error + self.ki * self._integral + self.kd * derivative

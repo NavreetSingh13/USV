@@ -4,6 +4,7 @@ real (temporary) KML boundary file end to end. Slower and broader in scope
 than the unit/integration tests — this is the "does the whole app actually
 work" check.
 """
+
 from pathlib import Path
 
 from usv.application import Application, ApplicationPaths, AppLifecycleState

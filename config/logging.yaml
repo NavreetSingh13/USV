@@ -1,0 +1,6 @@
+# Structured JSON logging.
+logging:
+  directory: ./logs
+  max_file_mb: 20
+  backup_count: 10
+  level: INFO

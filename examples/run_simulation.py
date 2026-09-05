@@ -6,8 +6,9 @@ for scripting or notebook-style exploration.
 Usage:
     python examples/run_simulation.py
 """
-from pathlib import Path
+
 import sys
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -27,7 +28,9 @@ def main() -> None:
     app.initialize()
     print(f"State after init: {app.state.value}")
 
-    mission = app.load_mission_from_kml(ROOT / "missions" / "input" / "sample_survey.kml")
+    mission = app.load_mission_from_kml(
+        ROOT / "missions" / "input" / "sample_survey.kml"
+    )
     print(f"Mission '{mission.name}' loaded with {len(mission.waypoints)} waypoints")
 
     report_path = app.run_mission(max_steps=60000, dt=0.1)

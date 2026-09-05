@@ -1,5 +1,5 @@
 from .pid import PIDController
-from .thrust_mixer import differential_mix
 from .state_estimator import StateEstimator, VehiclePose
+from .thrust_mixer import differential_mix
 
-__all__ = ["PIDController", "differential_mix", "StateEstimator", "VehiclePose"]
+__all__ = ["PIDController", "StateEstimator", "VehiclePose", "differential_mix"]

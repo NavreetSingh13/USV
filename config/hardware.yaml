@@ -1,0 +1,65 @@
+# Hardware configuration — MUST BE VERIFIED against the physical build before
+# any real (non-simulation) run. These values are placeholders that cannot be
+# derived from motor KV or the RadioLink manual alone.
+
+gnss:
+  # RadioLink M10N/SE100 on UART. Baud must match the actual module config
+  # (do not assume; verify with a serial terminal first).
+  port: /dev/ttyAMA0
+  baud: 115200
+  timeout_s: 1.0
+  max_fix_age_s: 3.0
+  min_satellites: 6
+  max_hdop: 2.5
+  min_fix_quality: 1
+  heading_valid: false     # true only if an actual compass sensor is verified
+  position_freshness_s: 1.0
+  update_rate_hz: 10.0
+
+home_acquisition:
+  min_samples: 50
+  max_duration_s: 60.0
+  max_std_dev_m: 5.0
+  min_satellites: 6
+  max_hdop: 2.5
+  sample_interval_s: 0.2
+  min_fix_quality: 1
+
+thrusters:
+  # Two 50 A bidirectional ESCs driving two 860 KV T60 CW/CCW thrusters.
+  # PWM endpoints below are servo-style guesses — VERIFY with a bench test
+  # before first water use. Do not assume these are correct for your ESCs.
+  left_esc_output: 0
+  right_esc_output: 1
+  pwm_frequency_hz: 50
+  min_pulse_us: 1100
+  neutral_pulse_us: 1500
+  max_pulse_us: 1900
+  startup_pulse_us: 1500
+  ramp_rate_pct_per_s: 100.0
+  max_allowed_command_pct: 100.0
+  command_timeout_s: 0.5
+  neutral_timeout_s: 1.0
+  motor_invert_left: false   # VERIFY direction after wiring
+  motor_invert_right: false  # VERIFY direction after wiring
+  mixing_mode: differential
+  calibration_pulse_us: 1500
+  watchdog_enabled: true
+
+echo_sounder:
+  port: /dev/ttyUSB0
+  baud: 9600
+  max_sample_age_s: 2.0
+  protocol: generic   # NOT VERIFIED — protocol-specific driver only after sensor known
+
+battery:
+  i2c_bus: 1
+  i2c_address: 0x40
+  voltage_min_v: 18.0
+  voltage_max_v: 25.2
+  warning_threshold_v: 21.0
+  critical_threshold_v: 19.5
+  hysteresis_v: 0.5
+  min_recovery_threshold_v: 21.5
+  debounce_duration_s: 2.0
+  low_current_draw_a: 0.0

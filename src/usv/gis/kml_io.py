@@ -5,11 +5,11 @@ polygon can be imported with zero extra dependencies; KMZ/GeoJSON/Shapefile
 support is intentionally layered on top via optional imports (fiona/shapely)
 so the core import path stays dependency-light per the design spec.
 """
+
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from typing import List, Tuple
 
 from usv.exceptions import GISError
 from usv.models import Mission
@@ -17,7 +17,7 @@ from usv.models import Mission
 _KML_NS = "{http://www.opengis.net/kml/2.2}"
 
 
-def parse_kml_polygon(path: str | Path) -> List[Tuple[float, float]]:
+def parse_kml_polygon(path: str | Path) -> list[tuple[float, float]]:
     """Parse the first Polygon's outer boundary from a KML file.
 
     Returns a list of (lat, lon) tuples. Raises GISError on malformed KML
@@ -33,11 +33,13 @@ def parse_kml_polygon(path: str | Path) -> List[Tuple[float, float]]:
         raise GISError(f"Malformed KML in {path}: {e}") from e
 
     root = tree.getroot()
-    coords_el = root.find(f".//{_KML_NS}Polygon//{_KML_NS}outerBoundaryIs//{_KML_NS}coordinates")
+    coords_el = root.find(
+        f".//{_KML_NS}Polygon//{_KML_NS}outerBoundaryIs//{_KML_NS}coordinates"
+    )
     if coords_el is None or not coords_el.text:
         raise GISError(f"No polygon coordinates found in {path}")
 
-    points: List[Tuple[float, float]] = []
+    points: list[tuple[float, float]] = []
     for token in coords_el.text.strip().split():
         parts = token.split(",")
         if len(parts) < 2:
@@ -64,9 +66,7 @@ def write_mission_kml(mission: Mission, path: str | Path) -> None:
     polygon = ET.SubElement(boundary_pm, "Polygon")
     outer = ET.SubElement(polygon, "outerBoundaryIs")
     ring = ET.SubElement(outer, "LinearRing")
-    coord_str = " ".join(
-        f"{lon},{lat},0" for lat, lon in mission.survey_area.polygon
-    )
+    coord_str = " ".join(f"{lon},{lat},0" for lat, lon in mission.survey_area.polygon)
     ET.SubElement(ring, "coordinates").text = coord_str
 
     # Planned track as a LineString + individual waypoint placemarks

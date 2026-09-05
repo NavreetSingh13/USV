@@ -1,19 +1,13 @@
-"""Console-script wrapper (`usv-run`) around the same entry point as the
-repo-root `main.py`, for use after `pip install -e .`.
+"""Console-script wrapper (`usv-run`) that shares the same CLI as main.py.
+
+After a successful `pip install -e .`, the `usv-run` command is available
+and runs the same argument parsing / orchestration as `python main.py`.
 """
-from pathlib import Path
-import sys
 
-# Re-use the root main.py's argument parsing / orchestration logic.
-_ROOT = Path(__file__).resolve().parents[2]
+from __future__ import annotations
 
 
-def main() -> int:
-    sys.path.insert(0, str(_ROOT))
-    import main as root_main  # the repo-root main.py
+def main() -> None:
+    from usv.cli import run_main
 
-    return root_main.main()
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(run_main())

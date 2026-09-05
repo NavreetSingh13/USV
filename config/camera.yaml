@@ -1,0 +1,10 @@
+# Camera configuration (Raspberry Pi Camera Module 3).
+camera:
+  enabled: true
+  resolution_width: 1280
+  resolution_height: 720
+  fps: 15
+  preview_enabled: true
+  record_enabled: true
+  record_directory: ./output/video
+  health_timeout_s: 5.0

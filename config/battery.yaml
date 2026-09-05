@@ -1,0 +1,13 @@
+# Battery/power monitoring configuration.
+# All thresholds are configuration — never derived from voltage by guessing.
+battery:
+  i2c_bus: 1
+  i2c_address: 0x40
+  voltage_min_v: 18.0
+  voltage_max_v: 25.2
+  warning_threshold_v: 21.0
+  critical_threshold_v: 19.5
+  hysteresis_v: 0.5
+  min_recovery_threshold_v: 21.5
+  debounce_duration_s: 2.0
+  low_current_draw_a: 0.0

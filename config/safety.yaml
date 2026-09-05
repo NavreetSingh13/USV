@@ -1,0 +1,17 @@
+# Safety thresholds. Hysteresis values prevent oscillating safety states.
+safety:
+  watchdog_period_s: 0.5
+  gnss_timeout_s: 5.0
+  echo_sounder_timeout_s: 5.0
+  comms_timeout_s: 10.0
+  battery_warning_threshold_v: 21.0
+  battery_critical_threshold_v: 19.5
+  battery_hysteresis_v: 0.5
+  max_cpu_temperature_c: 80.0
+  min_storage_free_mb: 100.0
+  heading_timeout_s: 5.0
+  camera_timeout_s: 5.0
+  mission_timeout_s: 3600.0
+  heartbeat_timeout_s: 2.0
+  estop_active: false
+  gnss_stale_timeout_s: 3.0

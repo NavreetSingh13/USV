@@ -4,6 +4,7 @@ Every log line is a single JSON object tagged with a subsystem name and
 severity, so operator tooling / log analysis can filter and parse reliably
 instead of scraping free-text messages.
 """
+
 from __future__ import annotations
 
 import json
@@ -11,12 +12,12 @@ import logging
 import logging.handlers
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any
 
 
 class _JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
-        payload: Dict[str, Any] = {
+        payload: dict[str, Any] = {
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "level": record.levelname,
             "subsystem": getattr(record, "subsystem", "general"),

@@ -4,9 +4,8 @@ Uses shapely when available for robust validation/repair (self-intersection
 fixing via buffer(0), duplicate point removal, minimum-vertex checks);
 falls back to lightweight pure-Python checks otherwise.
 """
-from __future__ import annotations
 
-from typing import List, Tuple
+from __future__ import annotations
 
 from usv.exceptions import MissionValidationError
 
@@ -20,8 +19,8 @@ except ImportError:  # pragma: no cover
 
 
 def validate_and_repair_polygon(
-    points: List[Tuple[float, float]],
-) -> List[Tuple[float, float]]:
+    points: list[tuple[float, float]],
+) -> list[tuple[float, float]]:
     """Validate a (lat, lon) polygon and attempt automatic repair.
 
     Raises MissionValidationError if the polygon cannot be repaired into

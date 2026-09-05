@@ -1,7 +1,8 @@
 import pytest
-from usv.gis.validation import validate_and_repair_polygon
-from usv.gis.coords import haversine_m
+
 from usv.exceptions import MissionValidationError
+from usv.gis.coords import haversine_m
+from usv.gis.validation import validate_and_repair_polygon
 
 
 def test_valid_square_polygon_passes():

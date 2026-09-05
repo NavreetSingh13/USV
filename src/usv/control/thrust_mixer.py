@@ -1,12 +1,11 @@
 """Differential-thrust mixing: turns (forward_pct, turn_pct) into
 independent left/right thruster commands, clamped to [-100, 100].
 """
+
 from __future__ import annotations
 
-from typing import Tuple
 
-
-def differential_mix(forward_pct: float, turn_pct: float) -> Tuple[float, float]:
+def differential_mix(forward_pct: float, turn_pct: float) -> tuple[float, float]:
     """Mix forward speed command and turn command into left/right thrust.
 
     forward_pct: desired forward thrust, [-100, 100]

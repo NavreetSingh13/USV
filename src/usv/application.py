@@ -1,33 +1,43 @@
 """Application layer: the single place every subsystem is wired together.
 
 This is intentionally the *only* module that knows about all subsystems
-at once (config, logging, HAL, GIS, mission, control, safety, diagnostics).
-Everything below it stays layered and ignorant of its neighbors, per the
-design spec's layered-architecture requirement. If you're looking for
-"where does the program actually start," it's here and in `main.py`.
+at once (config, logging, HAL, GIS, mission, control, safety, diagnostics,
+camera, UI, persistence). Everything below it stays layered and ignorant
+of its neighbors.
 
-Lifecycle implemented (subset of the full BOOT..SHUTDOWN spec — the states
-not yet wired to real behavior, e.g. MISSION_PAUSED resume-from-disk, are
-noted inline as extension points):
-
+Lifecycle:
     BOOT -> INITIALIZING -> SELF_TEST -> READY -> MISSION_LOADED
-         -> RUNNING -> COMPLETED -> SHUTDOWN
+         -> HOME_ACQUIRING -> ARMED -> RUNNING -> RETURNING_HOME
+         -> COMPLETED -> SHUTDOWN
 """
+
 from __future__ import annotations
 
+import json
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
-from typing import Optional
 
+from usv.camera import CameraManager
 from usv.config import AppConfig, load_config
-from usv.diagnostics import HealthMonitor
+from usv.diagnostics import HealthMonitor, build_diagnostics_snapshot
 from usv.exceptions import USVError
 from usv.gis import parse_kml_polygon, validate_and_repair_polygon, write_mission_kml
+from usv.hal.interfaces import (
+    BatteryMonitorInterface,
+    CameraInterface,
+    CompassInterface,
+    EchoSounderInterface,
+    EStopInterface,
+    GNSSInterface,
+    ThrusterInterface,
+)
 from usv.hal.simulated import (
     SimBattery,
+    SimCamera,
+    SimCompass,
     SimEchoSounder,
     SimEStop,
     SimGNSS,
@@ -37,7 +47,22 @@ from usv.hal.simulated import (
 from usv.logging import StructuredLogger
 from usv.mission.executor import ExecutorConfig, MissionExecutor
 from usv.mission.planner import plan_lawnmower_path
-from usv.models import Mission, VehicleState
+from usv.models import (
+    FixQuality,
+    HomePosition,
+    Mission,
+    VehicleState,
+)
+from usv.navigation.home_acquisition import HomeAcquisitor
+from usv.persistence import USVDatabase
+from usv.telemetry import TelemetrySender
+from usv.ui import (
+    HeadlessUI,
+    MissionDisplayState,
+    TerminalUI,
+    UIBase,
+    UIDispatcher,
+)
 
 
 class AppLifecycleState(str, Enum):
@@ -46,6 +71,8 @@ class AppLifecycleState(str, Enum):
     SELF_TEST = "SELF_TEST"
     READY = "READY"
     MISSION_LOADED = "MISSION_LOADED"
+    HOME_ACQUIRING = "HOME_ACQUIRING"
+    ARMED = "ARMED"
     RUNNING = "RUNNING"
     COMPLETED = "COMPLETED"
     ABORTED = "ABORTED"
@@ -58,27 +85,36 @@ class ApplicationPaths:
     missions_dir: Path
     output_dir: Path
     logs_dir: Path
+    database_path: Path | None = None
 
 
 class Application:
-    """Owns startup, mission execution, and shutdown.
-
-    Runs against SimulatedHardware today. Swapping in real drivers (RPi.GPIO
-    / pyserial / smbus2-backed classes implementing the same hal.interfaces
-    Protocols) is a one-line change in `_init_hardware` — nothing above the
-    HAL needs to change, which is the entire point of the HAL boundary.
-    """
+    """Owns startup, mission execution, and shutdown."""
 
     def __init__(self, paths: ApplicationPaths, simulate: bool = True):
         self.paths = paths
         self.simulate = simulate
         self.state = AppLifecycleState.BOOT
-        self.config: Optional[AppConfig] = None
-        self.logger: Optional[StructuredLogger] = None
-        self.hw: Optional[SimulatedHardware] = None
-        self.executor: Optional[MissionExecutor] = None
-        self.mission: Optional[Mission] = None
+        self.config: AppConfig | None = None
+        self.logger: StructuredLogger | None = None
+        self.hw: SimulatedHardware | None = None
+        self.executor: MissionExecutor | None = None
+        self.mission: Mission | None = None
+        self.home: HomePosition | None = None
         self._health = HealthMonitor()
+        self._display_state = MissionDisplayState()
+        self._loop_times: list[float] = []
+        self._ui: UIDispatcher | None = None
+        self._db: USVDatabase | None = None
+        self._telemetry: TelemetrySender | None = None
+        self._camera_mgr: CameraManager | None = None
+        # HAL devices (uploaded for diagnostics / UI)
+        self.gnss: GNSSInterface | None = None
+        self.thrusters: ThrusterInterface | None = None
+        self.echo: EchoSounderInterface | None = None
+        self.battery: BatteryMonitorInterface | None = None
+        self.estop: EStopInterface | None = None
+        self.compass: CompassInterface | None = None
 
     # ------------------------------------------------------------------ #
     # Phase 1: Startup
@@ -99,30 +135,60 @@ class Application:
         )
         self.logger.info("application", "initializing", simulate=self.simulate)
 
+        # Database
+        db_path = self.paths.database_path or (
+            Path(self.config.database.directory) / self.config.database.filename
+        )
+        if self.config.database.enabled:
+            self._db = USVDatabase(db_path, batch_size=self.config.database.batch_size)
+            self._db.connect()
+            self.logger.info("application", "database connected", path=str(db_path))
+        else:
+            self.logger.info("application", "database disabled")
+
         self._init_hardware()
         self.state = AppLifecycleState.SELF_TEST
         self._self_test()
         self.state = AppLifecycleState.READY
         self.logger.info("application", "self-test passed, READY")
 
+        # Camera
+        self._init_camera()
+
+        # UI
+        self._init_ui()
+
+        # Telemetry
+        self._init_telemetry()
+
     def _init_hardware(self) -> None:
         if not self.simulate:
-            # Extension point: construct real drivers here, e.g.
-            #   from usv.hal.rpi import RpiGNSS, RpiThrusters, ...
-            # implementing the same Protocols as the Sim* classes below.
             raise USVError(
-                "Real-hardware drivers are not included in this reference "
-                "implementation — run with simulate=True, or add hal/rpi.py "
-                "implementations of the hal.interfaces Protocols."
+                "Real-hardware drivers are not included in this release — run with "
+                "simulate=True, or implement the hal.interfaces Protocols for "
+                "RPi.GPIO/pyserial/smbus2 and construct them here."
             )
-        self.hw = SimulatedHardware()
+        assert self.config is not None
+        self.hw = SimulatedHardware(
+            seed=self.config.simulation.seed,
+            config=self.config.simulation,
+        )
+        self.gnss = SimGNSS(self.hw)
+        self.thrusters = SimThrusters(self.hw)
+        self.echo = SimEchoSounder(self.hw)
+        self.battery = SimBattery(self.hw)
+        self.estop = SimEStop(self.hw)
+        self.compass = SimCompass(self.hw)
 
     def _self_test(self) -> None:
         assert self.hw is not None
         checks = {
             "gnss": self.hw.gnss_healthy(),
             "echo_sounder": self.hw.echo_healthy(),
+            "compass": self.hw.compass_healthy(),
         }
+        if self.thrusters is not None and not self.thrusters.is_healthy():
+            checks["thrusters"] = False
         for subsystem, ok in checks.items():
             if ok:
                 self._health.record_ok(subsystem)
@@ -132,19 +198,66 @@ class Application:
             self.state = AppLifecycleState.ABORTED
             raise USVError("Self-test failed; aborting startup")
 
+    def _init_camera(self) -> None:
+        assert self.config is not None and self.logger is not None
+        camera_dev: CameraInterface | None = None
+        if self.simulate and self.hw is not None:
+            camera_dev = SimCamera(self.hw)
+        self._camera_mgr = CameraManager(camera_dev, self.config.camera)
+        self._camera_mgr.start()
+        if camera_dev is not None:
+            self.logger.info(
+                "application",
+                "camera initialized",
+                resolution=f"{self.config.camera.resolution_width}x{self.config.camera.resolution_height}",
+            )
+
+    def _init_ui(self) -> None:
+        if self.config is None:
+            return
+        if not self.config.ui.enabled:
+            return
+        renderers: list[UIBase] = []
+        if self.config.ui.mode == "terminal":
+            renderers.append(TerminalUI(print_output=True))
+        else:
+            renderers.append(HeadlessUI(print_output=False))
+        self._ui = UIDispatcher(
+            renderers=renderers,
+            state_provider=self._build_display_state,
+            refresh_rate_hz=self.config.ui.refresh_rate_hz,
+        )
+        self._ui.start()
+
+    def _init_telemetry(self) -> None:
+        if self.config is None:
+            return
+        self._telemetry = TelemetrySender(
+            host=self.config.telemetry.host,
+            port=self.config.telemetry.port,
+            send_rate_hz=self.config.telemetry.send_rate_hz,
+            enabled=self.config.telemetry.enabled,
+        )
+        self._telemetry.set_provider(lambda: self._build_display_state().to_dict())
+        self._telemetry.start()
+
     # ------------------------------------------------------------------ #
     # Phase 2: Mission Preparation
     # ------------------------------------------------------------------ #
-    def load_mission_from_kml(self, boundary_kml_path: str | Path, line_spacing_m: Optional[float] = None) -> Mission:
+    def load_mission_from_kml(
+        self, boundary_kml_path: str | Path, line_spacing_m: float | None = None
+    ) -> Mission:
         assert self.config is not None and self.logger is not None
         line_spacing_m = line_spacing_m or self.config.mission.line_spacing_m
 
         raw_points = parse_kml_polygon(boundary_kml_path)
         repaired = validate_and_repair_polygon(raw_points)
         mission = plan_lawnmower_path(repaired, line_spacing_m=line_spacing_m)
+        mission.planned_speed_mps = self.config.mission.planned_speed_mps
 
-        planned_path = self.paths.missions_dir / "planned" / f"{mission.id}.kml"
-        planned_path.parent.mkdir(parents=True, exist_ok=True)
+        planned_dir = self.paths.missions_dir / "planned"
+        planned_dir.mkdir(parents=True, exist_ok=True)
+        planned_path = planned_dir / f"{mission.id}.kml"
         write_mission_kml(mission, planned_path)
 
         self.mission = mission
@@ -155,8 +268,117 @@ class Application:
             mission_id=mission.id,
             waypoint_count=len(mission.waypoints),
             planned_kml=str(planned_path),
+            line_spacing_m=line_spacing_m,
         )
+
+        if self._db is not None:
+            self._db.store_mission(mission)
+
         return mission
+
+    def acquire_home(self) -> HomePosition:
+        """Acquire a validated home position before arming."""
+        assert self.config is not None and self.logger is not None
+        if self.gnss is None:
+            raise USVError("GNSS not initialized")
+        self.state = AppLifecycleState.HOME_ACQUIRING
+        self.logger.info("application", "acquiring home position")
+        acq = HomeAcquisitor(self.gnss, self.config.home_acquisition)
+        result = acq.acquire()
+        if result.home is None or not result.home.valid:
+            self.state = AppLifecycleState.MISSION_LOADED
+            raise USVError(f"Home acquisition failed: {result.reason}")
+        self.home = result.home
+        self.state = AppLifecycleState.ARMED
+        self.logger.info(
+            "application",
+            "home acquired",
+            lat=self.home.latitude,
+            lon=self.home.longitude,
+            samples=self.home.num_samples,
+            std_dev_m=self.home.std_dev_m,
+        )
+        return self.home
+
+    def pre_arm_checks(self) -> list[str]:
+        """Return a list of pre-arm check failures (empty = all pass)."""
+        failures: list[str] = []
+        if self.gnss is None or not self.gnss.is_healthy():
+            failures.append("GNSS unhealthy")
+        if self.battery is not None:
+            v = self.battery.read_voltage()
+            if (
+                v <= self.config.safety.battery_critical_threshold_v
+                if self.config
+                else False
+            ):
+                failures.append(f"battery critical ({v:.1f}V)")
+        if self.thrusters is None:
+            failures.append("thrusters unavailable")
+        if self.mission is None:
+            failures.append("no mission loaded")
+        if self.home is None:
+            failures.append("no home position")
+        return failures
+
+    def arm(self) -> None:
+        failures = self.pre_arm_checks()
+        if failures:
+            raise USVError(f"Pre-arm checks failed: {'; '.join(failures)}")
+        assert self.executor is not None and self.logger is not None
+        self.executor.arm()
+        self.state = AppLifecycleState.ARMED
+        self.logger.info("application", "armed")
+
+    def build_executor(self) -> MissionExecutor:
+        assert self.config is not None and self.logger is not None
+        if self.mission is None:
+            raise USVError("No mission loaded")
+
+        cfg = ExecutorConfig(
+            heading_kp=self.config.control.heading_kp,
+            heading_ki=self.config.control.heading_ki,
+            heading_kd=self.config.control.heading_kd,
+            loop_rate_hz=self.config.control.loop_rate_hz,
+            max_thrust_pct=self.config.control.max_thrust_pct,
+            max_forward_pct=self.config.control.max_forward_pct,
+            max_turn_pct=self.config.control.max_turn_pct,
+            ramp_rate_pct_per_s=self.config.control.ramp_rate_pct_per_s,
+            waypoint_capture_radius_m=self.config.mission.waypoint_capture_radius_m,
+            return_home_tolerance_m=self.config.mission.return_home_tolerance_m,
+            gnss_timeout_s=self.config.safety.gnss_timeout_s,
+            echo_timeout_s=self.config.safety.echo_sounder_timeout_s,
+            heading_timeout_s=self.config.safety.heading_timeout_s,
+            battery_warning_v=self.config.battery.warning_threshold_v,
+            battery_critical_v=self.config.battery.critical_threshold_v,
+            battery_hysteresis_v=self.config.battery.hysteresis_v,
+            commanded_speed_mps=self.config.mission.planned_speed_mps,
+            speed_kp=self.config.control.speed_kp,
+            speed_ki=self.config.control.speed_ki,
+            speed_kd=self.config.control.speed_kd,
+            gnss_stale_timeout_s=self.config.safety.gnss_stale_timeout_s,
+            max_speed_mps=self.config.simulation.max_speed_mps,
+        )
+        assert self.gnss is not None and self.thrusters is not None
+        assert (
+            self.echo is not None
+            and self.battery is not None
+            and self.estop is not None
+        )
+
+        self.executor = MissionExecutor(
+            self.mission,
+            self.gnss,
+            self.thrusters,
+            self.echo,
+            self.battery,
+            self.estop,
+            self.logger,
+            config=cfg,
+            compass=self.compass,
+            home=self.home,
+        )
+        return self.executor
 
     # ------------------------------------------------------------------ #
     # Phase 3 & 4: Mission Execution + Post-Mission
@@ -164,74 +386,188 @@ class Application:
     def run_mission(self, max_steps: int = 5000, dt: float = 0.1) -> Path:
         if self.mission is None:
             raise USVError("No mission loaded — call load_mission_from_kml() first")
-        assert self.config is not None and self.logger is not None and self.hw is not None
+        assert self.config is not None and self.logger is not None
+        assert self.hw is not None and self.thrusters is not None
 
-        exec_cfg = ExecutorConfig(
-            heading_kp=self.config.control.heading_kp,
-            heading_ki=self.config.control.heading_ki,
-            heading_kd=self.config.control.heading_kd,
-            max_thrust_pct=self.config.control.max_thrust_pct,
-            waypoint_capture_radius_m=self.config.mission.waypoint_capture_radius_m,
-            gnss_timeout_s=self.config.safety.gnss_timeout_s,
-            echo_timeout_s=self.config.safety.echo_sounder_timeout_s,
-        )
-        gnss, thrusters, echo, battery, estop = (
-            SimGNSS(self.hw),
-            SimThrusters(self.hw),
-            SimEchoSounder(self.hw),
-            SimBattery(self.hw),
-            SimEStop(self.hw),
-        )
-        self.executor = MissionExecutor(
-            self.mission, gnss, thrusters, echo, battery, estop, self.logger, config=exec_cfg
-        )
+        if self.executor is None:
+            self.build_executor()
+        assert self.executor is not None
+
+        if self.failsafe_state() == VehicleState.INIT:
+            self.executor.start()
+        if self.failsafe_state() in (VehicleState.READY, VehicleState.MISSION_LOADED):
+            self.executor.begin_mission()
 
         self.state = AppLifecycleState.RUNNING
         start_time = datetime.now(timezone.utc).isoformat()
-        self.executor.start()
 
-        terminal_states = (VehicleState.COMPLETE, VehicleState.SAFE_HOLD, VehicleState.ABORTED)
+        terminal_states = (
+            VehicleState.COMPLETED,
+            VehicleState.SAFE_HOLD,
+            VehicleState.ABORTED,
+            VehicleState.SHUTDOWN,
+        )
         final_state = None
         for _ in range(max_steps):
+            iter_start = time.monotonic()
             final_state = self.executor.step(dt=dt)
-            self.hw.step(thrusters.last_left, thrusters.last_right, dt)
+            left = getattr(self.thrusters, "last_left", 0.0)
+            right = getattr(self.thrusters, "last_right", 0.0)
+            self.hw.step(left, right, dt)
+            iter_time = (time.monotonic() - iter_start) * 1000.0
+            self._loop_times.append(iter_time)
             if final_state in terminal_states:
                 break
 
         end_time = datetime.now(timezone.utc).isoformat()
-        if final_state == VehicleState.COMPLETE:
+
+        if final_state == VehicleState.COMPLETED:
             self.state = AppLifecycleState.COMPLETED
-        elif final_state in (VehicleState.SAFE_HOLD, VehicleState.ABORTED):
+        elif final_state in (
+            VehicleState.SAFE_HOLD,
+            VehicleState.ABORTED,
+            VehicleState.FAILSAFE,
+        ):
             self.state = AppLifecycleState.ABORTED
         else:
-            # Ran out of max_steps before reaching a terminal state — the
-            # mission is still in progress, not aborted. Callers wanting a
-            # full survey should raise max_steps or resume with more steps.
             self.logger.warning(
                 "application",
                 "max_steps reached before mission completion",
-                waypoints_reached=self.executor._current_wp_index,
+                waypoints_reached=self.executor.current_waypoint_index,
                 waypoints_total=len(self.mission.waypoints),
+                final_state=final_state.value if final_state else "None",
             )
 
+        # Persist depth records
+        if self._db is not None:
+            for rec in self.executor.depth_log:
+                self._db.record_depth(self.mission.id, rec)
+            self._db.flush()
+
         report = self.executor.build_report(start_time, end_time)
+        if self._db is not None:
+            self._db.store_report(report)
         report_path = self.paths.output_dir / "reports" / f"{self.mission.id}.json"
         report_path.parent.mkdir(parents=True, exist_ok=True)
-        import json
-
         report_path.write_text(json.dumps(report.to_dict(), indent=2))
         self.logger.info(
             "application",
             "mission run complete",
-            final_state=self.state.value,
+            app_state=self.state.value,
             report_path=str(report_path),
         )
         return report_path
+
+    def failsafe_state(self) -> VehicleState:
+        if self.executor is None:
+            return VehicleState.INIT
+        return self.executor.state
+
+    # ------------------------------------------------------------------ #
+    # UI state provider
+    # ------------------------------------------------------------------ #
+    def _build_display_state(self) -> MissionDisplayState:
+        d = self._display_state
+        assert self.config is not None
+        d.app_state = self.state.value
+        if self.executor is not None:
+            d.mission_state = self.executor.state.value
+        if self.mission is not None:
+            d.total_waypoints = len(self.mission.waypoints)
+            d.current_waypoint = (
+                self.executor.current_waypoint_index if self.executor else 0
+            )
+            d.target_speed_mps = self.config.mission.planned_speed_mps
+            if d.total_waypoints > 0:
+                d.progress_pct = min(
+                    100.0, 100.0 * d.current_waypoint / d.total_waypoints
+                )
+        if self.gnss is not None:
+            rec = self.gnss.read()
+            if rec is not None:
+                d.latitude = rec.lat
+                d.longitude = rec.lon
+                d.satellites = rec.num_sats
+                d.hdop = rec.hdop
+                d.fix_type = FixQuality.from_nmea(rec.fix_quality).name
+                d.speed_mps = rec.speed_mps
+        if self.battery is not None:
+            d.battery_voltage = self.battery.read_voltage()
+            d.battery_current = self.battery.read_current()
+            d.battery_percent = self.battery.read_percent()
+        if self.executor is not None:
+            d.distance_traveled_m = self.executor.track_length_m
+            d.elapsed_seconds = self.executor.elapsed_seconds
+        if self.compass is not None:
+            h = self.compass.read_heading_deg()
+            if h is not None:
+                d.heading_deg = h
+        if self.home is not None:
+            d.home_distance_m = _haversine(
+                d.latitude, d.longitude, self.home.latitude, self.home.longitude
+            )
+        if self._camera_mgr is not None:
+            d.camera_healthy = self._camera_mgr.is_healthy()
+        if self.thrusters is not None:
+            d.left_thrust_pct = getattr(self.thrusters, "last_left", 0.0)
+            d.right_thrust_pct = getattr(self.thrusters, "last_right", 0.0)
+        return d
+
+    def diagnostics(self):
+        """Return a DiagnosticsSnapshot of the current system state."""
+        loop_ms = self._loop_times[-100:] if self._loop_times else []
+        mean_ms = sum(loop_ms) / len(loop_ms) if loop_ms else None
+        max_ms = max(loop_ms) if loop_ms else None
+        batt_v = self.battery.read_voltage() if self.battery else None
+        batt_a = self.battery.read_current() if self.battery else None
+        batt_pct = self.battery.read_percent() if self.battery else None
+        faults = [
+            hs.message or hs.fault_code
+            for hs in self._health.snapshot()
+            if hs.status == "FAULT"
+        ]
+        return build_diagnostics_snapshot(
+            app_state=self.state.value,
+            mission_state=self.failsafe_state().value,
+            gnss_healthy=self.gnss.is_healthy() if self.gnss else None,
+            heading_healthy=self.compass.is_healthy() if self.compass else None,
+            battery_voltage=batt_v,
+            battery_current=batt_a,
+            battery_percent=batt_pct,
+            propulsion_healthy=self.thrusters.is_healthy() if self.thrusters else None,
+            echo_healthy=self.echo.is_healthy() if self.echo else None,
+            camera_healthy=self._camera_mgr.is_healthy() if self._camera_mgr else None,
+            active_faults=faults,
+            loop_dt_mean_ms=mean_ms,
+            loop_dt_max_ms=max_ms,
+        )
 
     # ------------------------------------------------------------------ #
     # Phase 5: Shutdown
     # ------------------------------------------------------------------ #
     def shutdown(self) -> None:
+        # Stop propulsion first — always.
+        if self.thrusters is not None:
+            try:
+                self.thrusters.stop()
+                if hasattr(self.thrusters, "disable"):
+                    self.thrusters.disable()
+            except Exception:  # noqa: BLE001, S110 — force shutdown regardless
+                pass
+        if self._ui is not None:
+            self._ui.stop()
+        if self._telemetry is not None:
+            self._telemetry.stop()
+        if self._camera_mgr is not None:
+            self._camera_mgr.stop()
+        if self._db is not None:
+            self._db.close()
         if self.logger:
             self.logger.info("application", "shutdown", final_state=self.state.value)
         self.state = AppLifecycleState.SHUTDOWN
+
+
+def _haversine(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    from usv.gis.coords import haversine_m
+
+    return haversine_m(lat1, lon1, lat2, lon2)

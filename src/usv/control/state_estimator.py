@@ -4,11 +4,11 @@ compass/IMU heading, not required for v0.1) into a single VehiclePose.
 Kept intentionally simple for v0.1 — a natural extension point for an
 EKF/complementary filter is noted in the design spec's extensibility section.
 """
+
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Optional
 
 from usv.models import GNSSRecord
 
@@ -24,7 +24,7 @@ class VehiclePose:
 
 class StateEstimator:
     def __init__(self):
-        self._prev_fix: Optional[GNSSRecord] = None
+        self._prev_fix: GNSSRecord | None = None
         self._heading_deg: float = 0.0
         self._speed_mps: float = 0.0
 
@@ -34,11 +34,11 @@ class StateEstimator:
             d_lon = fix.lon - self._prev_fix.lon
             if abs(d_lat) > 1e-9 or abs(d_lon) > 1e-9:
                 # Course-over-ground from consecutive fixes (course made good).
-                self._heading_deg = (
-                    math.degrees(math.atan2(d_lon, d_lat)) % 360.0
+                self._heading_deg = math.degrees(math.atan2(d_lon, d_lat)) % 360.0
+                dist_m = math.hypot(
+                    d_lat * 111_320.0,
+                    d_lon * 111_320.0 * math.cos(math.radians(fix.lat)),
                 )
-                dist_m = math.hypot(d_lat * 111_320.0,
-                                     d_lon * 111_320.0 * math.cos(math.radians(fix.lat)))
                 self._speed_mps = dist_m  # approximation; assumes ~1s update cadence
 
         self._prev_fix = fix

@@ -2,12 +2,12 @@
 and logging. Consumes Watchdog faults and hardware `.is_healthy()` checks;
 does not itself decide failsafe transitions (that is FailsafeManager's job).
 """
+
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Dict, List
 
-from usv.models import HealthStatus, FaultSeverity
+from usv.models import FaultSeverity, HealthStatus
 from usv.safety.watchdog import WatchdogFault
 
 
@@ -17,7 +17,7 @@ def _now_iso() -> str:
 
 class HealthMonitor:
     def __init__(self):
-        self._latest: Dict[str, HealthStatus] = {}
+        self._latest: dict[str, HealthStatus] = {}
 
     def record_ok(self, subsystem: str, message: str = "nominal") -> None:
         self._latest[subsystem] = HealthStatus(
@@ -25,7 +25,10 @@ class HealthMonitor:
         )
 
     def record_fault(
-        self, subsystem: str, message: str, fault_code: str = "UNKNOWN",
+        self,
+        subsystem: str,
+        message: str,
+        fault_code: str = "UNKNOWN",
         severity: FaultSeverity = FaultSeverity.CRITICAL,
     ) -> None:
         self._latest[subsystem] = HealthStatus(
@@ -37,7 +40,7 @@ class HealthMonitor:
             severity=severity,
         )
 
-    def apply_watchdog_faults(self, faults: List[WatchdogFault]) -> None:
+    def apply_watchdog_faults(self, faults: list[WatchdogFault]) -> None:
         for f in faults:
             self.record_fault(
                 subsystem=f.subsystem,
@@ -46,7 +49,7 @@ class HealthMonitor:
                 severity=FaultSeverity.CRITICAL,
             )
 
-    def snapshot(self) -> List[HealthStatus]:
+    def snapshot(self) -> list[HealthStatus]:
         return list(self._latest.values())
 
     def has_critical_fault(self) -> bool:

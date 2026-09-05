@@ -4,10 +4,10 @@ Uses `pyproj` when available for full geodetic accuracy; this module is
 the single place other code should go through for any CRS conversion,
 so swapping the underlying library later touches only this file.
 """
+
 from __future__ import annotations
 
 import math
-from typing import Tuple
 
 try:
     from pyproj import Transformer
@@ -21,7 +21,7 @@ def _utm_zone(lon: float) -> int:
     return int((lon + 180) / 6) + 1
 
 
-def wgs84_to_utm(lat: float, lon: float) -> Tuple[float, float, int, str]:
+def wgs84_to_utm(lat: float, lon: float) -> tuple[float, float, int, str]:
     """Convert WGS84 lat/lon (degrees) to UTM easting/northing (meters).
 
     Returns (easting, northing, zone, hemisphere) where hemisphere is 'N' or 'S'.
@@ -39,7 +39,9 @@ def wgs84_to_utm(lat: float, lon: float) -> Tuple[float, float, int, str]:
     )
 
 
-def utm_to_wgs84(easting: float, northing: float, zone: int, hemisphere: str) -> Tuple[float, float]:
+def utm_to_wgs84(
+    easting: float, northing: float, zone: int, hemisphere: str
+) -> tuple[float, float]:
     if _HAS_PYPROJ:
         epsg = 32600 + zone if hemisphere == "N" else 32700 + zone
         transformer = Transformer.from_crs(f"EPSG:{epsg}", "EPSG:4326", always_xy=True)
@@ -57,5 +59,8 @@ def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     p1, p2 = math.radians(lat1), math.radians(lat2)
     dphi = math.radians(lat2 - lat1)
     dlambda = math.radians(lon2 - lon1)
-    a = math.sin(dphi / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dlambda / 2) ** 2
+    a = (
+        math.sin(dphi / 2) ** 2
+        + math.cos(p1) * math.cos(p2) * math.sin(dlambda / 2) ** 2
+    )
     return 2 * r * math.asin(math.sqrt(a))

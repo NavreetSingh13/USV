@@ -3,7 +3,6 @@ from pathlib import Path
 from usv.gis.kml_io import parse_kml_polygon, write_mission_kml
 from usv.mission.planner import plan_lawnmower_path
 
-
 SAMPLE_KML = """<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2">
   <Document>
