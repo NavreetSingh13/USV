@@ -252,7 +252,12 @@ class Application:
 
         raw_points = parse_kml_polygon(boundary_kml_path)
         repaired = validate_and_repair_polygon(raw_points)
-        mission = plan_lawnmower_path(repaired, line_spacing_m=line_spacing_m)
+        mission = plan_lawnmower_path(
+            repaired,
+            line_spacing_m=line_spacing_m,
+            orientation_deg=self.config.mission.survey_orientation_deg,
+            margin_m=self.config.mission.boundary_margin_m,
+        )
         mission.planned_speed_mps = self.config.mission.planned_speed_mps
 
         planned_dir = self.paths.missions_dir / "planned"
@@ -395,7 +400,11 @@ class Application:
 
         if self.failsafe_state() == VehicleState.INIT:
             self.executor.start()
-        if self.failsafe_state() in (VehicleState.READY, VehicleState.MISSION_LOADED):
+        if self.failsafe_state() in (
+            VehicleState.READY,
+            VehicleState.MISSION_LOADED,
+            VehicleState.MISSION_VALIDATED,
+        ):
             self.executor.begin_mission()
 
         self.state = AppLifecycleState.RUNNING
@@ -482,7 +491,16 @@ class Application:
                 d.progress_pct = min(
                     100.0, 100.0 * d.current_waypoint / d.total_waypoints
                 )
-        if self.gnss is not None:
+        if self.executor is not None:
+            rec = self.executor.last_gnss
+            if rec is not None:
+                d.latitude = rec.lat
+                d.longitude = rec.lon
+                d.satellites = rec.num_sats
+                d.hdop = rec.hdop
+                d.fix_type = FixQuality.from_nmea(rec.fix_quality).name
+                d.speed_mps = rec.speed_mps
+        elif self.gnss is not None:
             rec = self.gnss.read()
             if rec is not None:
                 d.latitude = rec.lat
@@ -498,10 +516,12 @@ class Application:
         if self.executor is not None:
             d.distance_traveled_m = self.executor.track_length_m
             d.elapsed_seconds = self.executor.elapsed_seconds
-        if self.compass is not None:
+        if self.compass is not None and self.executor is None:
             h = self.compass.read_heading_deg()
             if h is not None:
                 d.heading_deg = h
+        elif self.executor is not None and self.executor.last_heading is not None:
+            d.heading_deg = self.executor.last_heading
         if self.home is not None:
             d.home_distance_m = _haversine(
                 d.latitude, d.longitude, self.home.latitude, self.home.longitude

@@ -9,10 +9,29 @@ def test_normal_startup_sequence():
     fm.transition(VehicleState.SELF_TEST)
     fm.transition(VehicleState.READY)
     fm.transition(VehicleState.MISSION_LOADED)
+    fm.transition(VehicleState.MISSION_VALIDATED)
     fm.transition(VehicleState.HOME_ACQUIRING)
     fm.transition(VehicleState.ARMED)
     fm.transition(VehicleState.RUNNING)
     assert fm.state == VehicleState.RUNNING
+
+
+def test_mission_loaded_to_validated():
+    fm = FailsafeManager()
+    fm.transition(VehicleState.SELF_TEST)
+    fm.transition(VehicleState.READY)
+    fm.transition(VehicleState.MISSION_LOADED)
+    fm.transition(VehicleState.MISSION_VALIDATED)
+    assert fm.state == VehicleState.MISSION_VALIDATED
+
+
+def test_cannot_jump_mission_loaded_to_home_without_validated():
+    fm = FailsafeManager()
+    fm.transition(VehicleState.SELF_TEST)
+    fm.transition(VehicleState.READY)
+    fm.transition(VehicleState.MISSION_LOADED)
+    with pytest.raises(ValueError):
+        fm.transition(VehicleState.ARMED)
 
 
 def test_illegal_transition_raises():

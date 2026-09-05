@@ -21,6 +21,7 @@ class VehicleState(str, Enum):
     SELF_TEST = "SELF_TEST"
     READY = "READY"
     MISSION_LOADED = "MISSION_LOADED"
+    MISSION_VALIDATED = "MISSION_VALIDATED"
     HOME_ACQUIRING = "HOME_ACQUIRING"
     ARMED = "ARMED"
     RUNNING = "RUNNING"
@@ -109,6 +110,8 @@ class Mission:
     line_spacing_m: float = 5.0
     created_at: str = field(default_factory=_utcnow)
     home_position: HomePosition | None = None
+    survey_orientation_deg: float = 0.0
+    boundary_margin_m: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -177,12 +180,32 @@ class HealthStatus:
 
 @dataclass
 class SurveyStatistics:
+    """Measured survey statistics reported at the end of a mission.
+
+    Distance/area values:
+      - ``planned_*`` values are computed purely from the planned mission
+        geometry (the boundary polygon and the generated waypoint path).
+      - ``actual_*`` values are accumulated from the raw GNSS fix stream as
+        the vehicle actually travelled. Raw GNSS fixes carry positioning
+        noise, so ``actual_track_length_m`` will generally exceed
+        ``planned_track_length_m``; they are intentionally reported as
+        separate metrics so the discrepancy is explicit and honest.
+      - ``covered_area_m2`` is the shoelace area enclosed by the actual
+        traversed track (a software-computed proxy). A true swath-based
+        coverage figure additionally requires a physically measured swath
+        width, which is not assumed here (see HARDWARE_ASSUMPTIONS.md).
+    """
+
     planned_area_m2: float
     covered_area_m2: float
     planned_track_length_m: float
     actual_track_length_m: float
     num_depth_samples: int
     avg_depth_m: float | None = None
+    num_waypoints_total: int = 0
+    num_waypoints_reached: int = 0
+    survey_completion_pct: float = 0.0
+    mission_duration_s: float = 0.0
 
     @property
     def coverage_pct(self) -> float:
@@ -198,12 +221,24 @@ class SurveyStatistics:
 
 @dataclass
 class MissionReport:
+    """Full end-of-mission report persisted to JSON and SQLite.
+
+    ``statistics`` carries the numeric survey results; the other fields are
+    mission/run metadata (software version, config schema version, and the
+    start/end/home positions at the given fix quality).
+    """
+
     mission_id: str
     start_time: str
     end_time: str
     statistics: SurveyStatistics
     faults: list[HealthStatus] = field(default_factory=list)
     final_state: str = VehicleState.COMPLETED.value
+    software_version: str = ""
+    config_schema_version: int = 0
+    start_position: dict[str, Any] | None = None
+    end_position: dict[str, Any] | None = None
+    home_position: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -213,4 +248,9 @@ class MissionReport:
             "statistics": self.statistics.to_dict(),
             "faults": [f.to_dict() for f in self.faults],
             "final_state": self.final_state,
+            "software_version": self.software_version,
+            "config_schema_version": self.config_schema_version,
+            "start_position": self.start_position,
+            "end_position": self.end_position,
+            "home_position": self.home_position,
         }

@@ -47,10 +47,18 @@ class SimulatedHardware:
     _last_update: float = 0.0
 
     def __post_init__(self) -> None:
+        # Per-subsystem RNG streams, each derived deterministically from the
+        # master seed. This keeps the motion/noise sequences reproducible even
+        # when the UI/telemetry threads read sensors on their own wall-clock
+        # cadence (a shared single RNG would be perturbed by thread timing).
         if self.seed is not None:
-            self._rng = random.Random(self.seed)
+            self._noise_rng = random.Random(self.seed + 1)
+            self._compass_rng = random.Random(self.seed + 2)
+            self._hdop_rng = random.Random(self.seed + 3)
         else:
-            self._rng = random.Random()
+            self._noise_rng = random.Random()
+            self._compass_rng = random.Random()
+            self._hdop_rng = random.Random()
         if self.config is not None:
             self.battery_voltage = self.config.battery_voltage_start_v
             self.sim_config = self.config
@@ -85,8 +93,8 @@ class SimulatedHardware:
             return 0.0, 0.0
         # Add approximate GNSS noise in meters (1% of m_per_deg -> lat/lon delta)
         n = self.sim_config.position_noise_m
-        lat_noise = self._rng.gauss(0.0, n) / 111_320.0
-        lon_noise = self._rng.gauss(0.0, n) / (
+        lat_noise = self._noise_rng.gauss(0.0, n) / 111_320.0
+        lon_noise = self._noise_rng.gauss(0.0, n) / (
             111_320.0 * math.cos(math.radians(self.lat)) + 1e-9
         )
         return lat_noise, lon_noise
@@ -102,7 +110,7 @@ class SimulatedHardware:
             lon=self.lon + lon_noise,
             alt_m=0.0,
             fix_quality=1,
-            hdop=1.0 + self._rng.random() * 0.3,
+            hdop=1.0 + self._hdop_rng.random() * 0.3,
             num_sats=10,
             speed_mps=self.speed_mps,
             course_deg=self.heading_deg,
@@ -116,7 +124,7 @@ class SimulatedHardware:
         if self.inject_heading_fault:
             return None
         noise = self.sim_config.heading_noise_deg if self.sim_config else 1.0
-        return (self.heading_deg + self._rng.gauss(0.0, noise)) % 360.0
+        return (self.heading_deg + self._compass_rng.gauss(0.0, noise)) % 360.0
 
     def compass_healthy(self) -> bool:
         return not self.inject_heading_fault

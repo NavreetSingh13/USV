@@ -27,6 +27,13 @@ _ALLOWED_TRANSITIONS: dict[VehicleState, set[VehicleState]] = {
         VehicleState.SHUTDOWN,
     },
     VehicleState.MISSION_LOADED: {
+        VehicleState.MISSION_VALIDATED,
+        VehicleState.HOME_ACQUIRING,
+        VehicleState.READY,
+        VehicleState.ABORTED,
+        VehicleState.SHUTDOWN,
+    },
+    VehicleState.MISSION_VALIDATED: {
         VehicleState.HOME_ACQUIRING,
         VehicleState.READY,
         VehicleState.ABORTED,

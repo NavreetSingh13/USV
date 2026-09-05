@@ -64,3 +64,47 @@ def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
         + math.cos(p1) * math.cos(p2) * math.sin(dlambda / 2) ** 2
     )
     return 2 * r * math.asin(math.sqrt(a))
+
+
+def _local_meters_per_deg(lat: float) -> tuple[float, float]:
+    """Approximate meters per degree of latitude / longitude at `lat`."""
+    m_per_deg_lat = 111_320.0
+    m_per_deg_lon = m_per_deg_lat * max(math.cos(math.radians(lat)), 1e-9)
+    return m_per_deg_lat, m_per_deg_lon
+
+
+def polygon_area_m2(polygon: list[tuple[float, float]]) -> float:
+    """Area (m^2) of a closed (lat, lon) polygon via a local metric projection.
+
+    The polygon vertices are projected to an equirectangular metre frame
+    anchored at the mean latitude, then Shoelace is applied. This is accurate
+    to well under 1% for survey-scale boundaries and needs no extra
+    dependency. The polygon need not be explicitly closed (the ring is closed
+    implicitly by Shoelace); zero/negative areas are returned as-is so callers
+    can detect invalid geometry.
+    """
+    if len(polygon) < 3:
+        return 0.0
+    mean_lat = sum(p[0] for p in polygon) / len(polygon)
+    m_lat, m_lon = _local_meters_per_deg(mean_lat)
+    n = len(polygon)
+    area = 0.0
+    for i in range(n):
+        lat1, lon1 = polygon[i]
+        lat2, lon2 = polygon[(i + 1) % n]
+        x1 = (lon1 * m_lon) - (polygon[0][1] * m_lon)
+        y1 = (lat1 * m_lat) - (polygon[0][0] * m_lat)
+        x2 = (lon2 * m_lon) - (polygon[0][1] * m_lon)
+        y2 = (lat2 * m_lat) - (polygon[0][0] * m_lat)
+        area += x1 * y2 - x2 * y1
+    return abs(area) / 2.0
+
+
+def polyline_length_m(points: list[tuple[float, float]]) -> float:
+    """Total great-circle length (m) of an ordered polyline of (lat, lon)."""
+    total = 0.0
+    for i in range(len(points) - 1):
+        total += haversine_m(
+            points[i][0], points[i][1], points[i + 1][0], points[i + 1][1]
+        )
+    return total

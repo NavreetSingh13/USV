@@ -10,8 +10,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from usv import __version__
+from usv.config import CONFIG_SCHEMA_VERSION
 from usv.control import PIDController
 from usv.diagnostics import HealthMonitor
+from usv.gis.coords import polygon_area_m2, polyline_length_m
 from usv.hal.interfaces import (
     BatteryMonitorInterface,
     CompassInterface,
@@ -129,6 +132,9 @@ class MissionExecutor:
         self._last_pos: tuple | None = None
         self._last_heading: float | None = None
         self._last_gnss: GNSSRecord | None = None
+        self._start_position: dict | None = None
+        self._end_position: dict | None = None
+        self._survey_positions: list[tuple[float, float]] = []
         self._last_thrust_left = 0.0
         self._last_thrust_right = 0.0
         self._in_return_home = False
@@ -249,10 +255,18 @@ class MissionExecutor:
 
     def begin_mission(self) -> None:
         # Walk the deterministic lifecycle from wherever we are up to RUNNING.
-        if self._failsafe.state in (VehicleState.READY, VehicleState.MISSION_LOADED):
+        if self._failsafe.state in (
+            VehicleState.READY,
+            VehicleState.MISSION_LOADED,
+            VehicleState.MISSION_VALIDATED,
+        ):
             if self._failsafe.state == VehicleState.READY:
                 self._failsafe.transition(
                     VehicleState.MISSION_LOADED, reason="mission loaded"
+                )
+            if self._failsafe.state == VehicleState.MISSION_LOADED:
+                self._failsafe.transition(
+                    VehicleState.MISSION_VALIDATED, reason="mission validated"
                 )
             self._failsafe.transition(
                 VehicleState.HOME_ACQUIRING, reason="home position assumed from build"
@@ -268,6 +282,14 @@ class MissionExecutor:
         self._thrusters.stop()
         if self._failsafe.state == VehicleState.RUNNING:
             self._failsafe.transition(VehicleState.PAUSED, reason="operator pause")
+
+    def validate_mission(self) -> None:
+        """Transition MISSION_LOADED -> MISSION_VALIDATED after the loaded
+        mission/plan has been confirmed valid by the caller."""
+        if self._failsafe.state == VehicleState.MISSION_LOADED:
+            self._failsafe.transition(
+                VehicleState.MISSION_VALIDATED, reason="mission validated"
+            )
 
     def step(self, dt: float) -> VehicleState:
         """Execute a single control-loop iteration. Returns the current state."""
@@ -336,7 +358,11 @@ class MissionExecutor:
             self._thrusters.stop()
             return self._failsafe.state
 
-        # Track distance
+        # Track distance (raw GNSS path — reported as actual_track_length_m)
+        if self._start_position is None:
+            self._start_position = {"latitude": fix.lat, "longitude": fix.lon}
+        self._end_position = {"latitude": fix.lat, "longitude": fix.lon}
+        self._survey_positions.append((fix.lat, fix.lon))
         if self._last_pos is not None:
             self._track_length_m += distance_m(
                 self._last_pos[0], self._last_pos[1], fix.lat, fix.lon
@@ -447,19 +473,48 @@ class MissionExecutor:
             if self._depth_log
             else None
         )
+
+        # Planned geometry (computed purely from the mission plan).
+        planned_area = polygon_area_m2(
+            [(lat, lon) for lat, lon in self.mission.survey_area.polygon]
+        )
+        planned_track = polyline_length_m(
+            [(wp.lat, wp.lon) for wp in self.mission.waypoints]
+        )
+
+        # Covered area: shoelace area enclosed by the actual traversed track.
+        # This is a software-computed proxy; a true swath-based coverage figure
+        # additionally requires a physically measured swath width.
+        covered_area = polygon_area_m2(self._survey_positions)
+
+        total_wps = len(self.mission.waypoints)
+        reached = min(self._current_wp_index, total_wps)
+        completion_pct = (100.0 * reached / total_wps) if total_wps else 0.0
+
         stats = SurveyStatistics(
-            planned_area_m2=0.0,
-            covered_area_m2=0.0,
-            planned_track_length_m=0.0,
+            planned_area_m2=planned_area,
+            covered_area_m2=covered_area,
+            planned_track_length_m=planned_track,
             actual_track_length_m=self._track_length_m,
             num_depth_samples=len(self._depth_log),
             avg_depth_m=avg_depth,
+            num_waypoints_total=total_wps,
+            num_waypoints_reached=reached,
+            survey_completion_pct=completion_pct,
+            mission_duration_s=self._elapsed_s,
         )
         faults = [
             hs
             for hs in list(self._health.snapshot()) + list(self._safety.snapshot())
             if hs.status == "FAULT"
         ]
+        home_pos = None
+        if self._home is not None:
+            home_pos = {
+                "latitude": self._home.latitude,
+                "longitude": self._home.longitude,
+                "valid": self._home.valid,
+            }
         return MissionReport(
             mission_id=self.mission.id,
             start_time=start_time,
@@ -467,6 +522,11 @@ class MissionExecutor:
             statistics=stats,
             faults=faults,
             final_state=self._failsafe.state.value,
+            software_version=__version__,
+            config_schema_version=CONFIG_SCHEMA_VERSION,
+            start_position=self._start_position,
+            end_position=self._end_position,
+            home_position=home_pos,
         )
 
     @property
@@ -488,6 +548,22 @@ class MissionExecutor:
     @property
     def depth_log(self) -> list[DepthRecord]:
         return list(self._depth_log)
+
+    @property
+    def last_gnss(self) -> GNSSRecord | None:
+        """Most recent GNSS fix consumed by the control loop.
+
+        The control loop is the single reader of the simulated/named sensor;
+        UI/telemetry consumers read this cached record instead of probing the
+        device directly. This keeps the sensor stream single-reader (safe on
+        real serial/I2C hardware) and keeps simulation RNG consumption
+        deterministic regardless of UI/telemetry thread timing.
+        """
+        return self._last_gnss
+
+    @property
+    def last_heading(self) -> float | None:
+        return self._last_heading
 
     @property
     def loop_timings(self) -> list[float]:

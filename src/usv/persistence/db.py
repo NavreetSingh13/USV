@@ -35,6 +35,29 @@ class USVDatabase:
         self._conn.execute("PRAGMA synchronous=NORMAL")
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._create_schema()
+        self._migrate_report_schema()
+
+    def _migrate_report_schema(self) -> None:
+        """Add columns added after the initial schema (forward-compatible)."""
+        assert self._conn is not None
+        cols = {r[1] for r in self._conn.execute("PRAGMA table_info(mission_reports)")}
+        additions = {
+            "num_waypoints_total": "INTEGER",
+            "num_waypoints_reached": "INTEGER",
+            "survey_completion_pct": "REAL",
+            "mission_duration_s": "REAL",
+            "software_version": "TEXT",
+            "config_schema_version": "INTEGER",
+            "start_position_json": "TEXT",
+            "end_position_json": "TEXT",
+            "home_position_json": "TEXT",
+        }
+        for name, decl in additions.items():
+            if name not in cols:
+                self._conn.execute(
+                    f"ALTER TABLE mission_reports ADD COLUMN {name} {decl}"
+                )
+        self._conn.commit()
 
     def _create_schema(self) -> None:
         assert self._conn is not None
@@ -106,7 +129,16 @@ class USVDatabase:
                 actual_track_length_m REAL,
                 num_depth_samples INTEGER,
                 avg_depth_m REAL,
-                final_state TEXT NOT NULL
+                num_waypoints_total INTEGER,
+                num_waypoints_reached INTEGER,
+                survey_completion_pct REAL,
+                mission_duration_s REAL,
+                final_state TEXT NOT NULL,
+                software_version TEXT,
+                config_schema_version INTEGER,
+                start_position_json TEXT,
+                end_position_json TEXT,
+                home_position_json TEXT
             );
 
             CREATE INDEX IF NOT EXISTS idx_gnss_mission ON gnss_records(mission_id);
@@ -189,11 +221,21 @@ class USVDatabase:
 
     def store_report(self, report: MissionReport) -> None:
         assert self._conn is not None
+        import json
+
+        start_json = (
+            json.dumps(report.start_position) if report.start_position else None
+        )
+        end_json = json.dumps(report.end_position) if report.end_position else None
+        home_json = json.dumps(report.home_position) if report.home_position else None
         self._conn.execute(
             "INSERT OR REPLACE INTO mission_reports "
             "(mission_id, start_time, end_time, planned_area_m2, covered_area_m2, "
-            " planned_track_length_m, actual_track_length_m, num_depth_samples, avg_depth_m, final_state) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?)",
+            " planned_track_length_m, actual_track_length_m, num_depth_samples, avg_depth_m, "
+            " num_waypoints_total, num_waypoints_reached, survey_completion_pct, "
+            " mission_duration_s, final_state, software_version, config_schema_version, "
+            " start_position_json, end_position_json, home_position_json) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 report.mission_id,
                 report.start_time,
@@ -204,7 +246,16 @@ class USVDatabase:
                 report.statistics.actual_track_length_m,
                 report.statistics.num_depth_samples,
                 report.statistics.avg_depth_m,
+                report.statistics.num_waypoints_total,
+                report.statistics.num_waypoints_reached,
+                report.statistics.survey_completion_pct,
+                report.statistics.mission_duration_s,
                 report.final_state,
+                report.software_version,
+                report.config_schema_version,
+                start_json,
+                end_json,
+                home_json,
             ),
         )
         self._conn.commit()

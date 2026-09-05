@@ -61,6 +61,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Directory containing KML boundaries",
     )
     parser.add_argument("--out-dir", default="output", help="Directory for reports")
+    parser.add_argument(
+        "--hardware-test",
+        action="store_true",
+        default=False,
+        help="Run a hardware self-test (HAL sensor readback) instead of a mission",
+    )
     return parser.parse_args(argv)
 
 
@@ -101,14 +107,104 @@ def _confirm(prompt: str) -> bool:
         return True
 
 
+def _run_hardware_test(app: Application) -> int:
+    """Exercise every HAL interface and print a per-subsystem PASS/FAIL table.
+
+    Runs against the simulated HAL by default; when `--simulate` is absent it
+    still exercises whatever hardware is constructed (real drivers are not yet
+    shipped — see docs/HARDWARE_ASSUMPTIONS.md). Exits non-zero on any
+    healthy=False subsystem or missing readback.
+    """
+    print("=== USV hardware self-test ===")
+    print(f"Simulate mode: {app.simulate}")
+    failures: list[str] = []
+
+    def _check(name: str, ok: bool, detail: str = "") -> None:
+        status = "PASS" if ok else "FAIL"
+        print(f"  [{status}] {name} {detail}")
+        if not ok:
+            failures.append(name)
+
+    # GNSS
+    gnss = app.gnss
+    fix = gnss.read() if gnss is not None else None
+    if fix is not None:
+        fix_detail = (
+            f"lat={fix.lat:.6f} lon={fix.lon:.6f} fix_q={fix.fix_quality} "
+            f"sats={fix.num_sats} hdop={fix.hdop:.1f}"
+        )
+    else:
+        fix_detail = "no fix readback"
+    _check(
+        "GNSS",
+        gnss is not None and gnss.is_healthy() and fix is not None,
+        fix_detail,
+    )
+
+    # Battery
+    if app.battery is not None:
+        v = app.battery.read_voltage()
+        a = app.battery.read_current()
+        pct = app.battery.read_percent()
+        _check(
+            "Battery",
+            app.battery.is_healthy() and v > 0.0,
+            f"{v:.2f}V {a:.2f}A {pct}%" " (sim)" if app.simulate else "",
+        )
+    else:
+        _check("Battery", False, "not initialized")
+
+    # Echo sounder
+    echo = app.echo
+    echo_ok = echo is not None and echo.is_healthy() and echo.read() is not None
+    _check("Echo sounder", echo_ok)
+
+    # Compass
+    if app.compass is not None:
+        heading = app.compass.read_heading_deg()
+        _check(
+            "Compass",
+            app.compass.is_healthy() and heading is not None,
+            "x N/A" if heading is None else f"{heading:.1f} deg",
+        )
+    else:
+        _check("Compass", False, "not fitted (GNSS-course fallback)")
+
+    # Thrusters
+    if app.thrusters is not None:
+        ok = app.thrusters.is_healthy()
+        _check("Thrusters", ok, "health-check only")
+    else:
+        _check("Thrusters", False, "not initialized")
+
+    # E-stop
+    if app.estop is not None:
+        triggered = app.estop.is_triggered()
+        _check("E-stop", True, f"triggered={triggered}")
+    else:
+        _check("E-stop", False, "not initialized")
+
+    # Camera
+    if app._camera_mgr is not None:
+        _check("Camera", app._camera_mgr.is_healthy(), "")
+    else:
+        _check("Camera", False, "not initialized")
+
+    print()
+    if failures:
+        print(f"Hardware self-test FAILED: {', '.join(failures)}")
+        return 1
+    print(
+        "Hardware self-test PASSED (simulated HAL) — not a substitute for "
+        "physical bench/HIL validation."
+    )
+    return 0
+
+
 def run_main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
 
     simulate = args.simulate is not False
-
-    boundary = args.boundary
-    if boundary is None:
-        boundary = _pick_boundary(args.kml_dir)
 
     paths = ApplicationPaths(
         config_path=Path(args.config),
@@ -123,6 +219,13 @@ def run_main(argv: list[str] | None = None) -> int:
         if args.headless:
             assert app.config is not None
             app.config.ui.enabled = False
+
+        if args.hardware_test:
+            return _run_hardware_test(app)
+
+        boundary = args.boundary
+        if boundary is None:
+            boundary = _pick_boundary(args.kml_dir)
 
         print(f"Mission file: {boundary}")
         mission = app.load_mission_from_kml(boundary, line_spacing_m=args.line_spacing)

@@ -1,4 +1,5 @@
 from .schema import (
+    CONFIG_SCHEMA_VERSION,
     AppConfig,
     BatteryConfig,
     CameraConfig,
@@ -18,6 +19,7 @@ from .schema import (
 )
 
 __all__ = [
+    "CONFIG_SCHEMA_VERSION",
     "AppConfig",
     "BatteryConfig",
     "CameraConfig",
