@@ -1,11 +1,13 @@
-# systemd unit — install with:
+# systemd unit  -  install on the Raspberry Pi with:
 #   sudo cp services/usv.service /etc/systemd/system/usv.service
 #   sudo systemctl daemon-reload
 #   sudo systemctl enable --now usv.service
 #
-# Not tested against real hardware in this reference implementation
-# (there is no hal/rpi.py yet — see Application._init_hardware) — treat
-# this as a starting template, not a validated deployment artifact.
+# Assumes the project was deployed as the self-contained `pi/` bundle built by
+# `scripts/make_pi_bundle.py`. Launching a mission unattended from a systemd
+# unit is only sensible after the bench validation gates in
+# docs/HARDWARE_SETUP.md have been passed (pulse endpoints verified, E-stop
+# confirmed, motors direction-checked) — this unit runs the REAL drivers.
 
 [Unit]
 Description=Autonomous Bathymetry USV mission runner
@@ -13,8 +15,8 @@ After=network.target
 
 [Service]
 Type=simple
-WorkingDirectory=/home/pi/usv_bathymetry
-ExecStart=/home/pi/usv_bathymetry/.venv/bin/python main.py --boundary missions/input/survey.kml
+WorkingDirectory=/home/pi/usv/pi
+ExecStart=/home/pi/usv/pi/.venv/bin/python main.py --no-simulate --headless --auto-start --boundary missions/input/survey.kml
 Restart=on-failure
 RestartSec=5
 User=pi

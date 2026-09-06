@@ -7,14 +7,16 @@ logs at `logs/usv.log` and the last report JSON.
 ## Simulation
 
 ### `ModuleNotFoundError: usv`
-Package not installed or `PYTHONPATH` missing.
-→ `pip install -e ".[dev]"`, or `set PYTHONPATH=src`. Verify:
+`src/` is not on `sys.path`.
+→ Run from the repo root (`main.py` and `conftest.py` add `src/` themselves),
+  or `set PYTHONPATH=src` for other invocations. Verify:
 `python -c "import usv; print(usv.__version__)"`.
 
 ### Mission ends in `RUNNING`, never `COMPLETED`
 The `--max-steps` budget ran out. The simulated vehicle cruises ~2 m/s with
 GNSS noise; dense grids need more ticks.
-→ Raise `--max-steps` or widen `--line-spacing`. See README §7 for the table.
+→ Raise `--max-steps` or widen `--line-spacing`. See the "Troubleshooting"
+  section of the README.
 
 ### `GISError: No polygon coordinates found`
 The KML has no `<Polygon><outerBoundaryIs><LinearRing><coordinates>`.
@@ -50,9 +52,9 @@ UUID but not the seeded statistics.
 
 ### `--hardware-test` returns non-zero
 A subsystem reported unhealthy or no readback. With `--simulate` this means the
-simulated HAL is unhealthy (rare); on a real build it means the driver is
-missing (they are not shipped) or the device failed. Exit 0 = all simulated
-HAL checks pass — **not** a physical bench result.
+simulated HAL is unhealthy (rare); on a real build it means a driver is failing
+on the device (drivers are shipped but **unvalidated** on physical hardware).
+Exit 0 = all simulated HAL checks pass — **not** a physical bench result.
 
 ## Hardware (honest status: NOT YET VALIDATED)
 
@@ -71,5 +73,5 @@ HAL checks pass — **not** a physical bench result.
 | Heading unreliable at rest | no magnetometer | add a compass; GNSS course is invalid at rest |
 
 ## Still stuck
-Open an issue with: Python version, `pip list` (usv-bathymetry), the exact
-command run, the tail of `logs/usv.log`, and the report JSON if any.
+Open an issue with: Python version, `pip list`, the exact command run, the tail
+of `logs/usv.log`, and the report JSON if any.

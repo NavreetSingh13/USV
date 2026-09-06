@@ -1,7 +1,3 @@
-# Navigation / control tuning. The PID gains below are SIMULATION SAFE
-# DEFAULTS ONLY. They must be re-tuned with field calibration on water —
-# do not use these for real autonomous operation without a tuning pass.
-
 control:
   heading_kp: 1.2
   heading_ki: 0.02

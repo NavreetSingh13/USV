@@ -1,6 +1,0 @@
-{
-  "env": {
-    "ANTHROPIC_BASE_URL": "http://127.0.0.1:8787/p/usv",
-    "HEADROOM_OUTPUT_SHAPER": "1"
-  }
-}

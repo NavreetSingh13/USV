@@ -6,6 +6,7 @@ and diagnostics. Receives all dependencies through its constructor
 identically — this is the class exercised by integration tests.
 """
 
+# ruff: noqa: PLE1205 -- StructuredLogger kwargs are JSON fields, not logging format args
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -44,6 +45,13 @@ from usv.navigation.home_acquisition import HomeAcquisitor
 from usv.safety.failsafe import FailsafeManager
 from usv.safety.safety_manager import SafetyManager, SafetyRuleResult
 from usv.safety.watchdog import Watchdog
+
+# Critical faults after which the vehicle can still navigate and therefore
+# triggers an automatic return to the stored home position instead of a dead
+# stop. GNSS loss and the physical E-stop are excluded: without a fix the boat
+# cannot steer safely, and E-stop is a deliberate operator action that must
+# stop the boat in place.
+_NAVIGABLE_RETURN_HOME_FAULTS = ("BATTERY_CRITICAL", "THRUSTER_FAULT")
 
 
 @dataclass
@@ -194,6 +202,17 @@ class MissionExecutor:
                 )
             return None
 
+        # Sudden thruster breakdown (servo/ESC health check lost)
+        def thrusters_healthy():
+            if not self._thrusters.is_healthy():
+                return SafetyRuleResult(
+                    True,
+                    "CRITICAL",
+                    "thruster subsystem unhealthy",
+                    "THRUSTER_FAULT",
+                )
+            return None
+
         self._safety.register_rule(
             "battery_warning", battery_warning, debounce_s=2.0, hys_clear_s=10.0
         )
@@ -205,6 +224,9 @@ class MissionExecutor:
         )
         self._safety.register_rule(
             "gnss_missing", gnss_missing, debounce_s=2.0, hys_clear_s=5.0
+        )
+        self._safety.register_rule(
+            "thrusters_healthy", thrusters_healthy, debounce_s=0.5, hys_clear_s=5.0
         )
         self._safety.subscribe(self._on_safety_event)
 
@@ -228,10 +250,45 @@ class MissionExecutor:
             and hs.status == "FAULT"
             and self._failsafe.state in (VehicleState.RUNNING, VehicleState.DEGRADED)
         ):
+            # Stop thrust immediately — never push on blindly through a fault.
             self._thrusters.stop()
+            # Critical failures that still leave navigation possible (battery
+            # critical, thruster breakdown) command an automatic return to the
+            # stored home position. Failures that make navigation unsafe (GNSS
+            # loss) hold the boat in a failsafe stop.
+            if hs.fault_code in _NAVIGABLE_RETURN_HOME_FAULTS:
+                self._begin_return_home(hs.message or hs.fault_code or "critical fault")
+            else:
+                self._failsafe.enter_failsafe(
+                    hs.subsystem, hs.message or "", hs.fault_code or "SAFETY"
+                )
+
+    def _begin_return_home(self, reason: str) -> None:
+        """Automatically navigate to the stored home position (breakdown case).
+
+        Used on critical, still-navigable faults (battery critical, thruster
+        failure). GNSS loss and E-stop deliberately do NOT route through here —
+        without a GNSS fix the boat cannot steer, and E-stop is a manual
+        stop-in-place command.
+        """
+        if self._home is None:
             self._failsafe.enter_failsafe(
-                hs.subsystem, hs.message or "", hs.fault_code or "SAFETY"
+                "safety", reason or "critical fault", fault_code="NO_HOME"
             )
+            return
+        self._thrusters.stop()
+        self._in_return_home = True
+        self._heading_pid.reset()
+        self._failsafe.transition(
+            VehicleState.RETURNING_HOME, reason=reason or "breakdown: returning home"
+        )
+        self._logger.warning(
+            "safety",
+            "automatic return home",
+            reason=reason or "breakdown",
+            home_lat=self._home.latitude,
+            home_lon=self._home.longitude,
+        )
 
     def _on_state_transition(self, old: VehicleState, new: VehicleState) -> None:
         self._logger.info(
@@ -249,8 +306,30 @@ class MissionExecutor:
         self._logger.info("mission", "mission starting", mission_id=self.mission.id)
 
     def arm(self) -> None:
+        """Enable thrusters and walk the lifecycle up to ARMED.
+
+        The failsafe state machine only permits READY -> ARMED through the
+        explicit MISSION_LOADED -> MISSION_VALIDATED -> HOME_ACQUIRING chain,
+        so this method replays that chain instead of attempting an illegal
+        jump. Idempotent: already-armed executors are left untouched.
+        """
+        if self._failsafe.state == VehicleState.ARMED:
+            return
         self._thrusters.enable()
-        self._failsafe.transition(VehicleState.ARMED, reason="operator armed")
+        if self._failsafe.state == VehicleState.READY:
+            self._failsafe.transition(
+                VehicleState.MISSION_LOADED, reason="mission loaded"
+            )
+        if self._failsafe.state == VehicleState.MISSION_LOADED:
+            self._failsafe.transition(
+                VehicleState.MISSION_VALIDATED, reason="mission validated"
+            )
+        if self._failsafe.state == VehicleState.MISSION_VALIDATED:
+            self._failsafe.transition(
+                VehicleState.HOME_ACQUIRING, reason="home position acquired"
+            )
+        if self._failsafe.state == VehicleState.HOME_ACQUIRING:
+            self._failsafe.transition(VehicleState.ARMED, reason="operator armed")
         self._logger.info("mission", "thrusters armed")
 
     def begin_mission(self) -> None:
@@ -310,9 +389,12 @@ class MissionExecutor:
                 self._failsafe.enter_failsafe(
                     "estop", "E-stop triggered", fault_code="ESTOP"
                 )
-            if self._failsafe.state == VehicleState.FAILSAFE:
                 self._failsafe.transition(
                     VehicleState.SAFE_HOLD, reason="thrust zeroed, estop active"
+                )
+            elif self._failsafe.state == VehicleState.RETURNING_HOME:
+                self._failsafe.transition(
+                    VehicleState.SAFE_HOLD, reason="estop during return home"
                 )
             return self._failsafe.state
 
@@ -332,6 +414,16 @@ class MissionExecutor:
         if depth is not None:
             self._watchdog.heartbeat("echo_sounder")
             self._health.record_ok("echo_sounder")
+            # Stamp the depth sample with this loop's GNSS fix when the
+            # sounder does not report its own position (real NMEA sounders).
+            if fix is not None and depth.lat == 0.0 and depth.lon == 0.0:
+                depth = DepthRecord(
+                    timestamp=depth.timestamp,
+                    depth_m=depth.depth_m,
+                    lat=fix.lat,
+                    lon=fix.lon,
+                    quality=depth.quality,
+                )
             self._depth_log.append(depth)
 
         # Read compass heading if available
@@ -347,11 +439,18 @@ class MissionExecutor:
         self._health.apply_watchdog_faults(faults)
         if self._health.has_critical_fault():
             self._thrusters.stop()
-            self._failsafe.enter_failsafe(
-                "watchdog",
-                f"{len(faults)} subsystem(s) timed out",
-                fault_code="HEARTBEAT_TIMEOUT",
-            )
+            gnss_lost = any(f.subsystem == "gnss" for f in faults)
+            if not gnss_lost:
+                self._begin_return_home(
+                    f"{len(faults)} subsystem(s) timed out: "
+                    + ", ".join(f.subsystem for f in faults)
+                )
+            else:
+                self._failsafe.enter_failsafe(
+                    "watchdog",
+                    f"{len(faults)} subsystem(s) timed out",
+                    fault_code="HEARTBEAT_TIMEOUT",
+                )
             return self._failsafe.state
 
         if fix is None:

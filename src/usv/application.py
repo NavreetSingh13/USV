@@ -11,6 +11,7 @@ Lifecycle:
          -> COMPLETED -> SHUTDOWN
 """
 
+# ruff: noqa: PLE1205 -- StructuredLogger kwargs are JSON fields, not logging format args
 from __future__ import annotations
 
 import json
@@ -19,6 +20,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
+from typing import Any
 
 from usv.camera import CameraManager
 from usv.config import AppConfig, load_config
@@ -51,6 +53,7 @@ from usv.models import (
     FixQuality,
     HomePosition,
     Mission,
+    MissionReport,
     VehicleState,
 )
 from usv.navigation.home_acquisition import HomeAcquisitor
@@ -63,6 +66,10 @@ from usv.ui import (
     UIBase,
     UIDispatcher,
 )
+
+# Tolerance (seconds) for the first real sensor readings to arrive during the
+# startup self-test. NMEA receivers/UARTs need a moment after power-on.
+_SELFTEST_GRACE_S = 12.0
 
 
 class AppLifecycleState(str, Enum):
@@ -91,16 +98,30 @@ class ApplicationPaths:
 class Application:
     """Owns startup, mission execution, and shutdown."""
 
-    def __init__(self, paths: ApplicationPaths, simulate: bool = True):
+    def __init__(
+        self,
+        paths: ApplicationPaths,
+        simulate: bool = True,
+        ui_mode: str | None = None,
+    ):
+        """Create the application.
+
+        ``ui_mode`` overrides the configured UI mode: ``"gui"`` suppresses the
+        console renderers (the tkinter dashboard takes over rendering) and
+        ``None`` falls back to ``config.ui.mode``.
+        """
         self.paths = paths
         self.simulate = simulate
+        self.ui_mode = ui_mode
         self.state = AppLifecycleState.BOOT
         self.config: AppConfig | None = None
         self.logger: StructuredLogger | None = None
         self.hw: SimulatedHardware | None = None
+        self.real_hw: Any | None = None  # RealHardwareBundle when simulate=False
         self.executor: MissionExecutor | None = None
         self.mission: Mission | None = None
         self.home: HomePosition | None = None
+        self.last_report: MissionReport | None = None  # from the last run_mission()
         self._health = HealthMonitor()
         self._display_state = MissionDisplayState()
         self._loop_times: list[float] = []
@@ -115,6 +136,8 @@ class Application:
         self.battery: BatteryMonitorInterface | None = None
         self.estop: EStopInterface | None = None
         self.compass: CompassInterface | None = None
+        # Startup self-test tolerance for the first sensor readings to arrive.
+        self._selftest_grace_s = _SELFTEST_GRACE_S
 
     # ------------------------------------------------------------------ #
     # Phase 1: Startup
@@ -162,13 +185,20 @@ class Application:
         self._init_telemetry()
 
     def _init_hardware(self) -> None:
+        assert self.config is not None and self.logger is not None
         if not self.simulate:
-            raise USVError(
-                "Real-hardware drivers are not included in this release — run with "
-                "simulate=True, or implement the hal.interfaces Protocols for "
-                "RPi.GPIO/pyserial/smbus2 and construct them here."
-            )
-        assert self.config is not None
+            from usv.hal.real.factory import build_real_hardware
+
+            self.real_hw = build_real_hardware(self.config)
+            self.real_hw.start()
+            self.gnss = self.real_hw.gnss
+            self.thrusters = self.real_hw.thrusters
+            self.echo = self.real_hw.echo
+            self.battery = self.real_hw.battery
+            self.estop = self.real_hw.estop
+            self.compass = self.real_hw.compass
+            self.logger.info("application", "real hardware initialized", simulate=False)
+            return
         self.hw = SimulatedHardware(
             seed=self.config.simulation.seed,
             config=self.config.simulation,
@@ -181,12 +211,16 @@ class Application:
         self.compass = SimCompass(self.hw)
 
     def _self_test(self) -> None:
-        assert self.hw is not None
-        checks = {
-            "gnss": self.hw.gnss_healthy(),
-            "echo_sounder": self.hw.echo_healthy(),
-            "compass": self.hw.compass_healthy(),
-        }
+        assert self.config is not None and self.logger is not None
+        if self.simulate:
+            assert self.hw is not None
+            checks = {
+                "gnss": self.hw.gnss_healthy(),
+                "echo_sounder": self.hw.echo_healthy(),
+                "compass": self.hw.compass_healthy(),
+            }
+        else:
+            checks = self._real_self_test_checks()
         if self.thrusters is not None and not self.thrusters.is_healthy():
             checks["thrusters"] = False
         for subsystem, ok in checks.items():
@@ -198,11 +232,65 @@ class Application:
             self.state = AppLifecycleState.ABORTED
             raise USVError("Self-test failed; aborting startup")
 
+    def _real_self_test_checks(self) -> dict[str, bool]:
+        """Evaluate the real-hardware bundle at startup.
+
+        NMEA sensors need a short grace period before their first readings
+        exist. A device passes as soon as it reports healthy *or* proves it is
+        streaming sentences — a cold-start GNSS that has not locked a fix yet
+        must not block the boat from booting (the executor's failsafes handle
+        a fix that never qualifies), but a port that never speaks is a fault.
+        """
+        assert self.config is not None
+
+        def _nmea_ok(dev: Any) -> bool:
+            deadline = time.monotonic() + self._selftest_grace_s
+            while time.monotonic() < deadline:
+                if dev.is_healthy():
+                    return True
+                stream = getattr(dev, "has_stream", None)
+                if callable(stream) and stream():
+                    return True
+                time.sleep(0.25)
+            # Grace expired: pass if the device is genuinely healthy or is
+            # demonstrably streaming NMEA (a cold-start GNSS with no qualified
+            # fix yet). A silent port is a fault.
+            try:
+                if dev.is_healthy():
+                    return True
+            except Exception:  # noqa: BLE001 — a raising health check is a fault
+                return False
+            stream = getattr(dev, "has_stream", None)
+            return bool(callable(stream) and stream())
+
+        checks: dict[str, bool] = {}
+        if self.gnss is not None:
+            checks["gnss"] = _nmea_ok(self.gnss)
+        if self.echo is not None:
+            checks["echo_sounder"] = _nmea_ok(self.echo)
+        if self.compass is not None:
+            checks["compass"] = _nmea_ok(self.compass)
+        if self.battery is not None:
+            # Force an actual I2C transaction: this runs the device-id probe
+            # and marks the monitor unhealthy on a missing/broken bus.
+            voltage = self.battery.read_voltage()
+            checks["battery"] = self.battery.is_healthy() and voltage > 0.0
+        if self.thrusters is not None:
+            checks["thrusters"] = self.thrusters.is_healthy()
+        if self.estop is not None:
+            try:
+                checks["estop"] = isinstance(self.estop.is_triggered(), bool)
+            except Exception:  # noqa: BLE001 — a dead GPIO line is a fault
+                checks["estop"] = False
+        return checks
+
     def _init_camera(self) -> None:
         assert self.config is not None and self.logger is not None
         camera_dev: CameraInterface | None = None
         if self.simulate and self.hw is not None:
             camera_dev = SimCamera(self.hw)
+        elif self.real_hw is not None and self.real_hw.camera is not None:
+            camera_dev = self.real_hw.camera
         self._camera_mgr = CameraManager(camera_dev, self.config.camera)
         self._camera_mgr.start()
         if camera_dev is not None:
@@ -217,9 +305,13 @@ class Application:
             return
         if not self.config.ui.enabled:
             return
+        mode = self.ui_mode or self.config.ui.mode
         renderers: list[UIBase] = []
-        if self.config.ui.mode == "terminal":
+        if mode == "terminal":
             renderers.append(TerminalUI(print_output=True))
+        elif mode == "gui":
+            # The tkinter dashboard owns rendering; no console renderer.
+            pass
         else:
             renderers.append(HeadlessUI(print_output=False))
         self._ui = UIDispatcher(
@@ -327,10 +419,18 @@ class Application:
         return failures
 
     def arm(self) -> None:
+        """Run pre-arm checks, then arm the thrusters.
+
+        The executor's failsafe state machine requires the explicit
+        INIT -> SELF_TEST -> READY walk (``executor.start()``) before arming;
+        ``MissionExecutor.arm()`` then replays READY -> ... -> ARMED.
+        """
         failures = self.pre_arm_checks()
         if failures:
             raise USVError(f"Pre-arm checks failed: {'; '.join(failures)}")
         assert self.executor is not None and self.logger is not None
+        if self.executor.state == VehicleState.INIT:
+            self.executor.start()
         self.executor.arm()
         self.state = AppLifecycleState.ARMED
         self.logger.info("application", "armed")
@@ -392,7 +492,7 @@ class Application:
         if self.mission is None:
             raise USVError("No mission loaded — call load_mission_from_kml() first")
         assert self.config is not None and self.logger is not None
-        assert self.hw is not None and self.thrusters is not None
+        assert self.thrusters is not None
 
         if self.executor is None:
             self.build_executor()
@@ -404,6 +504,7 @@ class Application:
             VehicleState.READY,
             VehicleState.MISSION_LOADED,
             VehicleState.MISSION_VALIDATED,
+            VehicleState.ARMED,
         ):
             self.executor.begin_mission()
 
@@ -422,7 +523,16 @@ class Application:
             final_state = self.executor.step(dt=dt)
             left = getattr(self.thrusters, "last_left", 0.0)
             right = getattr(self.thrusters, "last_right", 0.0)
-            self.hw.step(left, right, dt)
+            # Physics model only exists in simulation; the real loop just
+            # paces its own iteration to the configured dt.
+            if self.simulate:
+                if self.hw is None:
+                    raise USVError("simulated hardware not initialized")
+                self.hw.step(left, right, dt)
+            else:
+                sleep_for = dt - (time.monotonic() - iter_start)
+                if sleep_for > 0:
+                    time.sleep(sleep_for)
             iter_time = (time.monotonic() - iter_start) * 1000.0
             self._loop_times.append(iter_time)
             if final_state in terminal_states:
@@ -454,6 +564,7 @@ class Application:
             self._db.flush()
 
         report = self.executor.build_report(start_time, end_time)
+        self.last_report = report
         if self._db is not None:
             self._db.store_report(report)
         report_path = self.paths.output_dir / "reports" / f"{self.mission.id}.json"
@@ -580,6 +691,11 @@ class Application:
             self._telemetry.stop()
         if self._camera_mgr is not None:
             self._camera_mgr.stop()
+        if self.real_hw is not None:
+            try:
+                self.real_hw.close()
+            except Exception:  # noqa: BLE001, S110 — force shutdown regardless
+                pass
         if self._db is not None:
             self._db.close()
         if self.logger:

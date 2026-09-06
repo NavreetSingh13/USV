@@ -2,15 +2,16 @@
 
 This document records **every assumption** the software makes about the physical
 build. **None of these have been tested on real hardware.** The software ships
-with a simulated HAL (`usv.hal.simulated`) and runs correctly in simulation.
-Before any first-water or first-power use, every item below must be verified
-and the real HAL drivers implemented as the Protocols in `usv.hal.interfaces`.
+with a simulated HAL (`usv.hal.simulated`) that runs correctly in simulation,
+and real HAL drivers (`usv.hal.real`) implemented against the Protocols in
+`usv.hal.interfaces` — but they apply to the physical build only after the
+assumptions below are verified.
 
 > ⚠️ Nothing in this stack has been exercised on the physical Raspberry Pi 5
 > build. Any claim of "commercial-ready" is invalid until the items below are
-> validated on the actual hardware and the real drivers are implemented.
+> validated on the actual hardware using the real drivers.
 
-> Current status: see [`FINAL_ENGINEERING_VERIFICATION_REPORT.md`](FINAL_ENGINEERING_VERIFICATION_REPORT.md)
+> Current status: see [`VERIFICATION_REPORT.md`](VERIFICATION_REPORT.md)
 > and [`HARDWARE_READINESS.md`](HARDWARE_READINESS.md). This document is the
 > authoritative ledger of *unverified* physical parameters — every row below
 > remains a `TODO(HARDWARE_VALIDATION)` until measured on real hardware.
@@ -49,7 +50,8 @@ and the real HAL drivers implemented as the Protocols in `usv.hal.interfaces`.
   a servo PWM. Verify the actual control interface for **your** ESC before use.
 - The `ThrusterInterface` implementation must map controller `-100..100%` to
   the ESC's signal with a verified neutral dead zone.
-- Real driver not implemented (`TODO(HARDWARE VALIDATION)`).
+- Real driver (`hal/real/servo_pwm_thrusters.py`) is implemented but **not
+  validated** — pulse endpoints/direction are `TODO(HARDWARE_VALIDATION)`.
 
 ## 3. Echo Sounder
 
@@ -57,12 +59,13 @@ and the real HAL drivers implemented as the Protocols in `usv.hal.interfaces`.
 |---|---|---|
 | Device | `/dev/ttyUSB0` | assumes USB-serial probe |
 | Baud | `9600` | **verify** |
-| Protocol | `generic` | **no concrete protocol implemented** |
+| Protocol | `generic` | `hal/real/nmea_echo.py` implemented for NMEA DBT/DPT; exact sensor protocol **verify** |
 
 **Open items**
-- The exact echo-sounder model and its serial protocol are unknown. The stack
-  has a `generic` placeholder only. A protocol-specific driver must be written
-  once the sensor is known (`TODO(HARDWARE VALIDATION)`).
+- The exact echo-sounder model and its serial protocol are unknown. A NMEA
+  DBT/DPT driver (`hal/real/nmea_echo.py`) is implemented as the likely
+  interface, but the sentence set / baud must be confirmed on the actual probe
+  (`TODO(HARDWARE VALIDATION)`).
 
 ## 4. Battery Monitor
 
@@ -88,9 +91,10 @@ and the real HAL drivers implemented as the Protocols in `usv.hal.interfaces`.
 ## 6. Compass
 
 - The design includes an optional compass interface. **No compass part is
-  specified.** If none is fitted, the controller falls back to GNSS course over
-  ground (`fix.course_deg`), which is invalid at low speed / stationary. A real
-  magnetometer (e.g. QMC5883L/BMP388 combo) must be added for proper heading.
+  specified.** A NMEA-compass driver (`hal/real/nmea_compass.py`) exists; if no
+  magnetometer is fitted, the controller falls back to GNSS course over ground
+  (`fix.course_deg`), which is invalid at low speed / stationary. A real
+  magnetometer must be fitted for proper heading at rest.
 
 ## 7. Safety & Return-to-Home
 
@@ -102,12 +106,14 @@ and the real HAL drivers implemented as the Protocols in `usv.hal.interfaces`.
 
 ## Summary — what blocks real-hardware use
 
-1. Implement real GNSS (pyserial NMEA) driver.
-2. Implement real ESC/thruster driver after confirming ESC control interface.
-3. Implement real echo-sounder driver after confirming the sensor protocol.
-4. Implement real battery-monitor driver (smbus2 + correct registers).
-5. Implement real E-stop as a hard-wired cut (software only is insufficient).
+1. Validate real GNSS driver (pyserial NMEA, `hal/real/nmea_gnss.py`).
+2. Confirm the ESC control interface, then validate the real thruster driver
+   (`hal/real/servo_pwm_thrusters.py`).
+3. Confirm the echo-sounder protocol, then validate `hal/real/nmea_echo.py`.
+4. Validate the real battery-monitor driver (`hal/real/ina226_battery.py`,
+   smbus2 + correct registers).
+5. Implement the E-stop as a hard-wired cut (software only is insufficient).
 6. Bench-test PWM ranges and motor directions.
 7. Field-tune PID gains (config defaults are simulation-safe only).
 8. Acquire and field-validate a real home position.
-9. Confirm GNSS heading vs. compass; add a magnetometer if needed.
+9. Confirm GNSS heading vs. compass; fit and validate the magnetometer.

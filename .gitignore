@@ -3,6 +3,7 @@ __pycache__/
 *.pyc
 logs/*.log*
 output/reports/*.json
+output/csv/
 output/video/
 missions/planned/*.kml
 missions/completed/
@@ -16,3 +17,4 @@ database/*.db-shm
 *.egg-info/
 build/
 dist/
+pi/

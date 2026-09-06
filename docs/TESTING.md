@@ -1,8 +1,8 @@
 # Testing
 
 This document describes the automated test suite, how to run it, what each
-layer proves, and what it does **not** prove. It is the companion to
-`FINAL_IMPLEMENTATION_GAP_REPORT.md`.
+layer proves, and what it does **not** prove. Measured evidence is in
+`VERIFICATION_REPORT.md`.
 
 ## 1. Running the suite
 
@@ -20,7 +20,7 @@ Static analysis:
 ```bash
 python -m ruff check .
 python -m black --check .
-python -m mypy src/usv --ignore-missing-imports
+python -m mypy src
 ```
 
 Coverage:
@@ -34,8 +34,8 @@ python -m pytest --cov=usv tests/ -q
 | Layer | What it proves | Not proving |
 |---|---|---|
 | `unit/` | Pure logic: PID, mixer, geometry, watchdog, failsafe lifecycle, safety manager, home acquisition, GIS/KML, area/coords, persistence, UI, telemetry, camera, report statistics, planner orientation/margin, CLI parse/hardware-test | Any hardware behaviour |
-| `integration/` | Mission executor against simulated HAL: lifecycle to RUNNING, E-stop safe-hold, GNSS/echo/battery failsafes, return-home, **deterministic fault injection step-counts** | Physical timings |
-| `simulation/` | Full `Application`: KML → validate → plan → run → report; **bit-identical statistics across seeds/threads** | Water physics |
+| `integration/` | Mission executor against simulated HAL: lifecycle to RUNNING, E-stop safe-hold, GNSS/echo/battery failsafes, **automatic return-home on battery-critical/thruster faults**, deterministic fault-injection step-counts | Physical timings |
+| `simulation/` | Full `Application` and the real `main.py` GUI/headless workflow: KML → validate → plan → home → arm → run → report; **bit-identical statistics across seeds/threads** | Water physics |
 
 ## 3. Determinism explained
 
@@ -52,10 +52,15 @@ UI/telemetry threads consume the executor's cached snapshot (`last_gnss`,
 reproducible bit-for-bit and mirrors the single-reader discipline required on
 real serial/I2C buses.
 
-**Guarantee:** `python main.py --simulate --auto-start --headless --boundary
-missions/input/sample_survey.kml --line-spacing 50 --max-steps 40000` produces
+**Guarantee:** `python main.py --simulate --headless --boundary
+missions/input/sample_survey.kml --line-spacing 50 --max-steps 60000` produces
 identical statistics when re-run, provided the config (seed, mission) is
 unchanged. Verified by `tests/simulation/test_deterministic_sim.py`.
+
+The exact entry-point workflow used in GUI/headless mode is also covered by
+`tests/simulation/test_main_workflow.py` (KML dialog wired on the tkinter main
+thread, mission on a background thread, mission CSVs written with the right
+mission ID, and a clean abort when no KML is chosen).
 
 ## 4. Fault injection
 
@@ -66,12 +71,15 @@ Faults are injected by setting flags on `SimulatedHardware`:
 | `inject_gnss_fault` | GNSS returns `None` | integration (failsafe) |
 | `inject_echo_fault` | echo returns `None` → watchdog timeout | integration |
 | `inject_estop` | E-stop triggered | integration |
-| `inject_battery_low` | battery voltage → 19 V | integration |
+| `inject_battery_low` | battery voltage → 19 V | integration (returns home) |
+| `inject_thruster_fault` | thrusters report unhealthy | integration (returns home) |
 | `inject_heading_fault` | compass returns `None` | simulation |
 | `inject_camera_fault` | camera capture `None` | unit |
 
-Every failsafe reaction is asserted to reach `FAILSAFE`/`SAFE_HOLD` and to
-zero thrust. Determinism of the reaction step-count is also asserted.
+Every failsafe reaction is asserted to reach `FAILSAFE`/`SAFE_HOLD` (GNSS,
+E-stop, or no-home breakdowns) or `RETURNING_HOME` (navigable critical faults
+with a known home) and to zero thrust. Determinism of the reaction step-count
+is also asserted.
 
 ## 5. What the tests deliberately do NOT assert
 

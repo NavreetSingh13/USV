@@ -1,8 +1,3 @@
--- SQLite schema mirroring src/usv/models/core.py.
--- Not yet wired into the code (the reference implementation currently
--- persists via JSON reports + rotating log files) — this is the schema
--- to build a `usv/reporting/db.py` persistence layer against next.
-
 CREATE TABLE IF NOT EXISTS missions (
     id              TEXT PRIMARY KEY,
     name            TEXT NOT NULL,

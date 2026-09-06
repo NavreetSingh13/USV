@@ -1,9 +1,4 @@
-schema_version: 2
-
-# Base default configuration. Overrides may be layered on top by
-# config/hardware.yaml, navigation.yaml, mission.yaml, battery.yaml,
-# camera.yaml, logging.yaml, telemetry.yaml, and safety.yaml.
-
+schema_version: 3
 gnss:
   port: /dev/ttyAMA0
   baud: 115200
@@ -46,12 +41,17 @@ thrusters:
 echo_sounder:
   port: /dev/ttyUSB0
   baud: 9600
+  timeout_s: 1.0
   max_sample_age_s: 2.0
-  protocol: generic
+  protocol: nmea   # "nmea" | "nmea_dpt" | "nmea_dbt" — verify sensor output
 
 battery:
   i2c_bus: 1
   i2c_address: 0x40
+  device: ina226
+  shunt_resistance_ohm: 0.002   # MUST match the physical shunt resistor
+  max_expected_current_a: 60.0
+  i2c_speed_hz: 100000
   voltage_min_v: 18.0
   voltage_max_v: 25.2
   warning_threshold_v: 21.0
@@ -60,6 +60,20 @@ battery:
   min_recovery_threshold_v: 21.5
   debounce_duration_s: 2.0
   low_current_draw_a: 0.0
+
+compass:
+  enabled: false        # set true once a magnetometer is verified
+  port: /dev/ttyUSB1
+  baud: 4800
+  timeout_s: 1.0
+  protocol: nmea_hdt
+  max_age_s: 1.0
+
+estop:
+  enabled: true
+  gpio_pin: 17          # BCM — MUST match physical E-stop wiring
+  active_low: true
+  debounce_s: 0.05
 
 control:
   heading_kp: 1.2

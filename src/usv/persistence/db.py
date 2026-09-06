@@ -3,11 +3,17 @@
 Stores missions, waypoints, GNSS records, depth records, health events,
 and mission reports in a transactional SQLite database. Uses batch inserts
 with WAL mode for crash-safety and performance.
+
+Thread safety: the Application may drive the mission from a background thread
+(in GUI mode the mission runs off the tkinter main thread), so the single
+connection is created with ``check_same_thread=False`` and every database
+operation is serialized through a re-entrant lock.
 """
 
 from __future__ import annotations
 
 import sqlite3
+import threading
 from pathlib import Path
 
 from usv.models import (
@@ -24,18 +30,20 @@ class USVDatabase:
         self._path = Path(db_path)
         self._batch_size = batch_size
         self._conn: sqlite3.Connection | None = None
+        self._lock = threading.RLock()
         self._gnss_batch: list[tuple] = []
         self._depth_batch: list[tuple] = []
         self._health_batch: list[tuple] = []
 
     def connect(self) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(self._path)
-        self._conn.execute("PRAGMA journal_mode=WAL")
-        self._conn.execute("PRAGMA synchronous=NORMAL")
-        self._conn.execute("PRAGMA foreign_keys=ON")
-        self._create_schema()
-        self._migrate_report_schema()
+        with self._lock:
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            self._conn = sqlite3.connect(self._path, check_same_thread=False)
+            self._conn.execute("PRAGMA journal_mode=WAL")
+            self._conn.execute("PRAGMA synchronous=NORMAL")
+            self._conn.execute("PRAGMA foreign_keys=ON")
+            self._create_schema()
+            self._migrate_report_schema()
 
     def _migrate_report_schema(self) -> None:
         """Add columns added after the initial schema (forward-compatible)."""
@@ -150,154 +158,165 @@ class USVDatabase:
         assert self._conn is not None
         import json
 
-        survey_geojson = json.dumps(mission.survey_area.to_dict())
-        self._conn.execute(
-            "INSERT OR REPLACE INTO missions "
-            "(id, name, survey_area_geojson, planned_speed_mps, line_spacing_m, created_at) "
-            "VALUES (?,?,?,?,?,?)",
-            (
-                mission.id,
-                mission.name,
-                survey_geojson,
-                mission.planned_speed_mps,
-                mission.line_spacing_m,
-                mission.created_at,
-            ),
-        )
-        self._conn.execute("DELETE FROM waypoints WHERE mission_id = ?", (mission.id,))
-        for wp in mission.waypoints:
+        with self._lock:
+            survey_geojson = json.dumps(mission.survey_area.to_dict())
             self._conn.execute(
-                "INSERT INTO waypoints (mission_id, idx, lat, lon, leg_type, altitude_m) "
+                "INSERT OR REPLACE INTO missions "
+                "(id, name, survey_area_geojson, planned_speed_mps, line_spacing_m, created_at) "
                 "VALUES (?,?,?,?,?,?)",
-                (mission.id, wp.index, wp.lat, wp.lon, wp.leg_type, wp.altitude_m),
+                (
+                    mission.id,
+                    mission.name,
+                    survey_geojson,
+                    mission.planned_speed_mps,
+                    mission.line_spacing_m,
+                    mission.created_at,
+                ),
             )
-        self._conn.commit()
+            self._conn.execute(
+                "DELETE FROM waypoints WHERE mission_id = ?", (mission.id,)
+            )
+            for wp in mission.waypoints:
+                self._conn.execute(
+                    "INSERT INTO waypoints (mission_id, idx, lat, lon, leg_type, altitude_m) "
+                    "VALUES (?,?,?,?,?,?)",
+                    (mission.id, wp.index, wp.lat, wp.lon, wp.leg_type, wp.altitude_m),
+                )
+            self._conn.commit()
 
     def record_gnss(self, mission_id: str, rec: GNSSRecord) -> None:
-        self._gnss_batch.append(
-            (
-                mission_id,
-                rec.timestamp,
-                rec.lat,
-                rec.lon,
-                rec.alt_m,
-                rec.fix_quality,
-                rec.hdop,
-                rec.num_sats,
-                rec.speed_mps,
-                rec.course_deg,
-                rec.vdop,
-                rec.heading_deg,
-                rec.horizontal_accuracy_m,
+        with self._lock:
+            self._gnss_batch.append(
+                (
+                    mission_id,
+                    rec.timestamp,
+                    rec.lat,
+                    rec.lon,
+                    rec.alt_m,
+                    rec.fix_quality,
+                    rec.hdop,
+                    rec.num_sats,
+                    rec.speed_mps,
+                    rec.course_deg,
+                    rec.vdop,
+                    rec.heading_deg,
+                    rec.horizontal_accuracy_m,
+                )
             )
-        )
-        if len(self._gnss_batch) >= self._batch_size:
-            self.flush()
+            if len(self._gnss_batch) >= self._batch_size:
+                self.flush()
 
     def record_depth(self, mission_id: str, rec: DepthRecord) -> None:
-        self._depth_batch.append(
-            (mission_id, rec.timestamp, rec.depth_m, rec.lat, rec.lon, rec.quality)
-        )
-        if len(self._depth_batch) >= self._batch_size:
-            self.flush()
+        with self._lock:
+            self._depth_batch.append(
+                (mission_id, rec.timestamp, rec.depth_m, rec.lat, rec.lon, rec.quality)
+            )
+            if len(self._depth_batch) >= self._batch_size:
+                self.flush()
 
     def record_health(self, mission_id: str | None, hs: HealthStatus) -> None:
         assert self._conn is not None
-        self._conn.execute(
-            "INSERT INTO health_events "
-            "(mission_id, timestamp, subsystem, status, fault_code, message, severity) "
-            "VALUES (?,?,?,?,?,?,?)",
-            (
-                mission_id,
-                hs.timestamp,
-                hs.subsystem,
-                hs.status,
-                hs.fault_code,
-                hs.message,
-                hs.severity.value,
-            ),
-        )
-        self._conn.commit()
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO health_events "
+                "(mission_id, timestamp, subsystem, status, fault_code, message, severity) "
+                "VALUES (?,?,?,?,?,?,?)",
+                (
+                    mission_id,
+                    hs.timestamp,
+                    hs.subsystem,
+                    hs.status,
+                    hs.fault_code,
+                    hs.message,
+                    hs.severity.value,
+                ),
+            )
+            self._conn.commit()
 
     def store_report(self, report: MissionReport) -> None:
         assert self._conn is not None
         import json
 
-        start_json = (
-            json.dumps(report.start_position) if report.start_position else None
-        )
-        end_json = json.dumps(report.end_position) if report.end_position else None
-        home_json = json.dumps(report.home_position) if report.home_position else None
-        self._conn.execute(
-            "INSERT OR REPLACE INTO mission_reports "
-            "(mission_id, start_time, end_time, planned_area_m2, covered_area_m2, "
-            " planned_track_length_m, actual_track_length_m, num_depth_samples, avg_depth_m, "
-            " num_waypoints_total, num_waypoints_reached, survey_completion_pct, "
-            " mission_duration_s, final_state, software_version, config_schema_version, "
-            " start_position_json, end_position_json, home_position_json) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (
-                report.mission_id,
-                report.start_time,
-                report.end_time,
-                report.statistics.planned_area_m2,
-                report.statistics.covered_area_m2,
-                report.statistics.planned_track_length_m,
-                report.statistics.actual_track_length_m,
-                report.statistics.num_depth_samples,
-                report.statistics.avg_depth_m,
-                report.statistics.num_waypoints_total,
-                report.statistics.num_waypoints_reached,
-                report.statistics.survey_completion_pct,
-                report.statistics.mission_duration_s,
-                report.final_state,
-                report.software_version,
-                report.config_schema_version,
-                start_json,
-                end_json,
-                home_json,
-            ),
-        )
-        self._conn.commit()
+        with self._lock:
+            start_json = (
+                json.dumps(report.start_position) if report.start_position else None
+            )
+            end_json = json.dumps(report.end_position) if report.end_position else None
+            home_json = (
+                json.dumps(report.home_position) if report.home_position else None
+            )
+            self._conn.execute(
+                "INSERT OR REPLACE INTO mission_reports "
+                "(mission_id, start_time, end_time, planned_area_m2, covered_area_m2, "
+                " planned_track_length_m, actual_track_length_m, num_depth_samples, avg_depth_m, "
+                " num_waypoints_total, num_waypoints_reached, survey_completion_pct, "
+                " mission_duration_s, final_state, software_version, config_schema_version, "
+                " start_position_json, end_position_json, home_position_json) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    report.mission_id,
+                    report.start_time,
+                    report.end_time,
+                    report.statistics.planned_area_m2,
+                    report.statistics.covered_area_m2,
+                    report.statistics.planned_track_length_m,
+                    report.statistics.actual_track_length_m,
+                    report.statistics.num_depth_samples,
+                    report.statistics.avg_depth_m,
+                    report.statistics.num_waypoints_total,
+                    report.statistics.num_waypoints_reached,
+                    report.statistics.survey_completion_pct,
+                    report.statistics.mission_duration_s,
+                    report.final_state,
+                    report.software_version,
+                    report.config_schema_version,
+                    start_json,
+                    end_json,
+                    home_json,
+                ),
+            )
+            self._conn.commit()
 
     def flush(self) -> None:
         assert self._conn is not None
-        if self._gnss_batch:
-            self._conn.executemany(
-                "INSERT INTO gnss_records "
-                "(mission_id, timestamp, lat, lon, alt_m, fix_quality, hdop, num_sats, "
-                " speed_mps, course_deg, vdop, heading_deg, horizontal_accuracy_m) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                self._gnss_batch,
-            )
-            self._gnss_batch.clear()
-        if self._depth_batch:
-            self._conn.executemany(
-                "INSERT INTO depth_records "
-                "(mission_id, timestamp, depth_m, lat, lon, quality) "
-                "VALUES (?,?,?,?,?,?)",
-                self._depth_batch,
-            )
-            self._depth_batch.clear()
-        if self._health_batch:
-            self._conn.executemany(
-                "INSERT INTO health_events "
-                "(mission_id, timestamp, subsystem, status, fault_code, message, severity) "
-                "VALUES (?,?,?,?,?,?,?)",
-                self._health_batch,
-            )
-            self._health_batch.clear()
-        self._conn.commit()
+        with self._lock:
+            if self._gnss_batch:
+                self._conn.executemany(
+                    "INSERT INTO gnss_records "
+                    "(mission_id, timestamp, lat, lon, alt_m, fix_quality, hdop, num_sats, "
+                    " speed_mps, course_deg, vdop, heading_deg, horizontal_accuracy_m) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    self._gnss_batch,
+                )
+                self._gnss_batch.clear()
+            if self._depth_batch:
+                self._conn.executemany(
+                    "INSERT INTO depth_records "
+                    "(mission_id, timestamp, depth_m, lat, lon, quality) "
+                    "VALUES (?,?,?,?,?,?)",
+                    self._depth_batch,
+                )
+                self._depth_batch.clear()
+            if self._health_batch:
+                self._conn.executemany(
+                    "INSERT INTO health_events "
+                    "(mission_id, timestamp, subsystem, status, fault_code, message, severity) "
+                    "VALUES (?,?,?,?,?,?,?)",
+                    self._health_batch,
+                )
+                self._health_batch.clear()
+            self._conn.commit()
 
     def query_gnss(self, mission_id: str) -> list[GNSSRecord]:
         assert self._conn is not None
-        cur = self._conn.execute(
-            "SELECT timestamp, lat, lon, alt_m, fix_quality, hdop, num_sats, "
-            " speed_mps, course_deg, vdop, heading_deg, horizontal_accuracy_m "
-            "FROM gnss_records WHERE mission_id = ? ORDER BY id",
-            (mission_id,),
-        )
-        rows = cur.fetchall()
+        with self._lock:
+            cur = self._conn.execute(
+                "SELECT timestamp, lat, lon, alt_m, fix_quality, hdop, num_sats, "
+                " speed_mps, course_deg, vdop, heading_deg, horizontal_accuracy_m "
+                "FROM gnss_records WHERE mission_id = ? ORDER BY id",
+                (mission_id,),
+            )
+            rows = cur.fetchall()
         return [
             GNSSRecord(
                 timestamp=r[0],
@@ -318,12 +337,13 @@ class USVDatabase:
 
     def query_depth(self, mission_id: str) -> list[DepthRecord]:
         assert self._conn is not None
-        cur = self._conn.execute(
-            "SELECT timestamp, depth_m, lat, lon, quality "
-            "FROM depth_records WHERE mission_id = ? ORDER BY id",
-            (mission_id,),
-        )
-        rows = cur.fetchall()
+        with self._lock:
+            cur = self._conn.execute(
+                "SELECT timestamp, depth_m, lat, lon, quality "
+                "FROM depth_records WHERE mission_id = ? ORDER BY id",
+                (mission_id,),
+            )
+            rows = cur.fetchall()
         return [
             DepthRecord(timestamp=r[0], depth_m=r[1], lat=r[2], lon=r[3], quality=r[4])
             for r in rows
@@ -331,20 +351,23 @@ class USVDatabase:
 
     def count_depth(self, mission_id: str) -> int:
         assert self._conn is not None
-        cur = self._conn.execute(
-            "SELECT COUNT(*) FROM depth_records WHERE mission_id = ?", (mission_id,)
-        )
-        return int(cur.fetchone()[0])
+        with self._lock:
+            cur = self._conn.execute(
+                "SELECT COUNT(*) FROM depth_records WHERE mission_id = ?", (mission_id,)
+            )
+            return int(cur.fetchone()[0])
 
     def count_gnss(self, mission_id: str) -> int:
         assert self._conn is not None
-        cur = self._conn.execute(
-            "SELECT COUNT(*) FROM gnss_records WHERE mission_id = ?", (mission_id,)
-        )
-        return int(cur.fetchone()[0])
+        with self._lock:
+            cur = self._conn.execute(
+                "SELECT COUNT(*) FROM gnss_records WHERE mission_id = ?", (mission_id,)
+            )
+            return int(cur.fetchone()[0])
 
     def close(self) -> None:
-        if self._conn is not None:
-            self.flush()
-            self._conn.close()
-            self._conn = None
+        with self._lock:
+            if self._conn is not None:
+                self.flush()
+                self._conn.close()
+                self._conn = None

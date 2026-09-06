@@ -1,4 +1,3 @@
-# Camera configuration (Raspberry Pi Camera Module 3).
 camera:
   enabled: true
   resolution_width: 1280

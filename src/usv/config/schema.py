@@ -12,7 +12,7 @@ import yaml
 
 from usv.exceptions import ConfigError
 
-CONFIG_SCHEMA_VERSION = 2
+CONFIG_SCHEMA_VERSION = 3
 
 
 @dataclass
@@ -58,20 +58,26 @@ class ThrusterConfig:
     mixing_mode: str = "differential"
     calibration_pulse_us: int = 1500
     watchdog_enabled: bool = True
+    pwm_backend: str = "pigpio"  # "pigpio" | "simulated" (tests/bench)
 
 
 @dataclass
 class EchoSounderConfig:
     port: str = "/dev/ttyUSB0"
     baud: int = 9600
+    timeout_s: float = 1.0
     max_sample_age_s: float = 2.0
-    protocol: str = "generic"
+    protocol: str = "nmea"  # "nmea" | "nmea_dpt" | "nmea_dbt" | "generic"
 
 
 @dataclass
 class BatteryConfig:
     i2c_bus: int = 1
     i2c_address: int = 0x40
+    device: str = "ina226"  # "ina226" | "generic" (unimplemented)
+    shunt_resistance_ohm: float = 0.002  # MUST match physical shunt
+    max_expected_current_a: float = 60.0
+    i2c_speed_hz: int = 100_000
     voltage_min_v: float = 18.0
     voltage_max_v: float = 25.2
     warning_threshold_v: float = 21.0
@@ -80,6 +86,24 @@ class BatteryConfig:
     min_recovery_threshold_v: float = 21.5
     debounce_duration_s: float = 2.0
     low_current_draw_a: float = 0.0
+
+
+@dataclass
+class CompassConfig:
+    enabled: bool = False
+    port: str = "/dev/ttyUSB1"
+    baud: int = 4800
+    timeout_s: float = 1.0
+    protocol: str = "nmea_hdt"  # "nmea_hdt" | "nmea_hdg" | "nmea" (both)
+    max_age_s: float = 1.0
+
+
+@dataclass
+class EStopConfig:
+    enabled: bool = True
+    gpio_pin: int = 17  # BCM GPIO — MUST match physical wiring
+    active_low: bool = True
+    debounce_s: float = 0.05
 
 
 @dataclass
@@ -204,6 +228,8 @@ class AppConfig:
     thrusters: ThrusterConfig = field(default_factory=ThrusterConfig)
     echo_sounder: EchoSounderConfig = field(default_factory=EchoSounderConfig)
     battery: BatteryConfig = field(default_factory=BatteryConfig)
+    compass: CompassConfig = field(default_factory=CompassConfig)
+    estop: EStopConfig = field(default_factory=EStopConfig)
     control: ControlConfig = field(default_factory=ControlConfig)
     mission: MissionConfig = field(default_factory=MissionConfig)
     camera: CameraConfig = field(default_factory=CameraConfig)
@@ -251,6 +277,8 @@ _schema_types = {
     "ThrusterConfig": ThrusterConfig,
     "EchoSounderConfig": EchoSounderConfig,
     "BatteryConfig": BatteryConfig,
+    "CompassConfig": CompassConfig,
+    "EStopConfig": EStopConfig,
     "ControlConfig": ControlConfig,
     "MissionConfig": MissionConfig,
     "CameraConfig": CameraConfig,
@@ -347,6 +375,8 @@ def load_config(path: str | Path) -> AppConfig:
                 EchoSounderConfig, merged.get("echo_sounder")
             ),
             battery=_build_dataclass(BatteryConfig, merged.get("battery")),
+            compass=_build_dataclass(CompassConfig, merged.get("compass")),
+            estop=_build_dataclass(EStopConfig, merged.get("estop")),
             control=_build_dataclass(ControlConfig, merged.get("control")),
             mission=_build_dataclass(MissionConfig, merged.get("mission")),
             camera=_build_dataclass(CameraConfig, merged.get("camera")),

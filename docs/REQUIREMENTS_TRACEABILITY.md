@@ -34,7 +34,7 @@ implementation (module) and verification (test). Status legend:
 | B2 | Differential thrust mixing | SW | `control/thrust_mixer.py`, `executor._mix` | `tests/unit/test_thrust_mixer.py` |
 | B3 | Speed feed-forward + PID trim | SW(sim) | `executor._speed_to_forward` | integration tests |
 | B4 | Waypoint capture radius | SW | `executor.step` | integration tests |
-| B5 | Return-to-home on survey complete | SW | `executor` RETURNING_HOME path | `tests/integration/test_fault_injection.py` |
+| B5 | Return-to-home on survey complete **and automatic return on breakdown** (navigable critical fault with known home) | SW | `executor` RETURNING_HOME path, `_begin_return_home` | `tests/integration/test_fault_injection.py` |
 | B6 | Navigation geometry (bearing/heading/cross-track) | SW | `navigation/geometry.py` | `tests/unit/test_navigation_geometry.py` |
 | B7 | State estimation | SW | `control/state_estimator.py` | unit tests |
 | B8 | PID gains field-tuned | OPEN | `control/pid.py` defaults are sim-safe | — needs water |
@@ -49,7 +49,7 @@ implementation (module) and verification (test). Status legend:
 | C4 | Watchdog timeout (GNSS/echo) | SW | `safety/watchdog.py` | `tests/unit/test_watchdog.py` |
 | C5 | Emergency stop handling | SW(sim) | `executor.step` E-stop branch | `tests/integration/test_fault_injection.py` |
 | C6 | Debounce + hysteresis on rules | SW | `safety/safety_manager.py` | `tests/unit/test_safety_manager.py` |
-| C7 | Mortor cut on critical fault | SW(sim) | `executor._on_safety_event` | integration tests |
+| C7 | Motor cut on critical fault; **automatic return-home for navigable critical faults** (battery/thruster/watchdog) | SW(sim) | `executor._on_safety_event`, `_begin_return_home` | `tests/integration/test_fault_injection.py` |
 | C8 | Hard-wired emergency stop | OPEN | not wired; software only | `docs/HARDWARE_ASSUMPTIONS.md` |
 | C9 | Pre-arm checks | SW | `application.pre_arm_checks` | full-sim + CLI tests |
 
@@ -59,11 +59,11 @@ implementation (module) and verification (test). Status legend:
 |---|---|---|---|---|
 | D1 | HAL Protocols for all devices | SW | `hal/interfaces.py` | runtime_checkable; consumed by executor |
 | D2 | Simulated hardware (kinematics + fault injection) | SW | `hal/simulated.py` | unit/integration/sim tests |
-| D3 | Real GNSS driver (NMEA/serial) | HW (`TODO`) | not implemented | — |
-| D4 | Real ESC/thruster driver | HW (`TODO`) | not implemented | — |
-| D5 | Real echo-sounder driver | HW (`TODO`) | not implemented | — |
-| D6 | Real battery monitor (I2C) | HW (`TODO`) | not implemented | — |
-| D7 | Real compass driver | HW (`TODO`) | not implemented | — |
+| D3 | Real GNSS driver (NMEA/serial) | HW (`TODO`) | `hal/real/nmea_gnss.py` — implemented, unvalidated | fake-injected unit tests |
+| D4 | Real ESC/thruster driver | HW (`TODO`) | `hal/real/` servo-PWM via pigpio — implemented, unvalidated | fake-injected unit tests |
+| D5 | Real echo-sounder driver | HW (`TODO`) | `hal/real/` — implemented, unvalidated | fake-injected unit tests |
+| D6 | Real battery monitor (I2C) | HW (`TODO`) | `hal/real/ina226_battery.py` — implemented, unvalidated | fake-injected unit tests |
+| D7 | Real compass driver | HW (`TODO`) | `hal/real/` — implemented, unvalidated | fake-injected unit tests |
 | D8 | CLI `--hardware-test` self-test | SW(sim) | `cli._run_hardware_test` | `tests/unit/test_cli.py` |
 
 ## E. Software quality
@@ -74,11 +74,11 @@ implementation (module) and verification (test). Status legend:
 | E2 | Integration tests (executor ↔ sim HAL) | SW | `tests/integration/*` | `pytest` |
 | E3 | End-to-end simulation tests | SW | `tests/simulation/*` | `pytest` |
 | E4 | Deterministic fault injection | SW | seeded RNG + fault flags | `test_fault_injection.py` |
-| E5 | Lint (ruff) | SW | `pyproject.toml [tool.ruff]` | `ruff check .` |
-| E6 | Format (black) | SW | `pyproject.toml` | `black --check .` |
-| E7 | Type check (mypy) | SW | `pyproject.toml` | `mypy src/usv` |
+| E5 | Lint (ruff) | SW | project tooling (no packaging config; see README) | `ruff check .` |
+| E6 | Format (black) | SW | project tooling | `black --check .` |
+| E7 | Type check (mypy) | SW | project tooling | `mypy src` |
 | E8 | Test coverage tracked | SW | `pytest-cov` | `pytest --cov=usv tests/` |
-| E9 | HIL test harness | OPEN | `tests/hil/` empty | — |
+| E9 | HIL test harness | OPEN | `tests/hil/test_real_hardware_smoke.py` exists, gated by `USV_HIL=1` | runs on the Pi only |
 | E10 | Requirements traceability | SW | this file | review |
 
 ## F. Non-functional & honesty
@@ -86,8 +86,8 @@ implementation (module) and verification (test). Status legend:
 | Req | Requirement | Status | Implementation | Verification |
 |---|---|---|---|---|
 | F1 | No fabricated hardware specs | SW | every unknown = `TODO(HARDWARE_VALIDATION)` | `docs/HARDWARE_ASSUMPTIONS.md` |
-| F2 | Real-vs-simulated distinction | SW | status classification §FINAL_GAP | gap report |
-| F3 | No claim of water readiness | SW | README/gap report explicitly disclaim | review |
+| F2 | Real-vs-simulated distinction | SW | status legend of this file + `docs/HARDWARE_READINESS.md` | review |
+| F3 | No claim of water readiness | SW | README + `docs/HARDWARE_READINESS.md` explicitly disclaim | review |
 | F4 | Safety checks never disabled | SW | no test/skip disables safety logic | review |
 
 ---

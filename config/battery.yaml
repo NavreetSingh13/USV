@@ -1,5 +1,3 @@
-# Battery/power monitoring configuration.
-# All thresholds are configuration — never derived from voltage by guessing.
 battery:
   i2c_bus: 1
   i2c_address: 0x40

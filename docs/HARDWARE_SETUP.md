@@ -1,10 +1,11 @@
 # Hardware Setup (information / target — not yet executed)
 
 > **This is a target wiring/integration guide, not a record of completed
-> work.** Physical wiring, bench tests, HIL, and water tests have **NOT** been
-> performed. Every parameter here is an assumption pending verification. The
-> authoritative source of unknown values is `HARDWARE_ASSUMPTIONS.md`; code
-> markers are `TODO(HARDWARE_VALIDATION)`.
+> work.** The real HAL drivers are implemented and unit-tested
+> (`src/usv/hal/real/`), but **physical wiring, bench tests, HIL, and water
+> tests have NOT been performed**. Every parameter here is an assumption
+> pending on-boat verification. The authoritative source of unknown values is
+> `HARDWARE_ASSUMPTIONS.md`; code markers are `TODO(HARDWARE_VALIDATION)`.
 
 ## 1. Bill of materials (per the project brief)
 
@@ -74,11 +75,17 @@ i2cdetect -y 1      # expect the battery monitor address
 - Measure the cell chemistry's real min/max voltage instead of assuming 6S
   values; set `BatteryConfig.voltage_min_v/max`, `warning`, `critical`.
 
-## 9. After the homework
+## 9. When the values are confirmed on the boat
 
-Implement the real drivers satisfying the HAL `Protocol`s in
-`hal/interfaces.py` (`GNSSInterface`, `ThrusterInterface`,
+The real drivers (`src/usv/hal/real/`) already implement every HAL `Protocol`
+in `hal/interfaces.py` (`GNSSInterface`, `ThrusterInterface`,
 `EchoSounderInterface`, `BatteryMonitorInterface`, `CompassInterface`,
-`EStopInterface`), wire them into `Application._init_hardware` under
-`simulate=False`, then run the HIL harness (`tests/hil/`) before any bench
-thruster test.
+`EStopInterface`) and are wired into `Application._init_hardware` behind
+`simulate=False`. After confirming each value above:
+
+1. Update `config/hardware.yaml` (echo protocol, bauds, I2C address/shunt,
+   pulse endpoints, E-stop pin/polarity).
+2. Run `python3 main.py --no-simulate --hardware-test` (readbacks only).
+3. Run the HIL smoke test (`USV_HIL=1 python3 -m pytest tests/hil/ -q`).
+4. Bench-validate thruster direction/signing and PWM endpoints (props OFF)
+   before any powered thruster test.

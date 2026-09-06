@@ -20,16 +20,16 @@ cd USV
 python -m venv .venv
 .venv\Scripts\activate            # Windows
 # source .venv/bin/activate       # Linux/macOS
-pip install -e ".[dev]"
+pip install -r requirements.txt
 ```
 
-Verify:
+The project ships without packaging metadata on purpose: `main.py` and
+`conftest.py` put `src/` on `sys.path` for you, so no `PYTHONPATH` or
+editable install is needed. Verify:
 
 ```bash
 python -c "import usv; print(usv.__version__)"
 ```
-
-You now have both `python main.py` and the `usv-run` console script.
 
 ## 3. Create a survey boundary
 
@@ -67,7 +67,7 @@ Key values:
 | `simulation.seed` | deterministic RNG seed | 42 |
 
 > The defaults are simulation-safe, NOT field-safe. Field gains/protocols must
-> come from bench/hardware validation (see `HARDWARE_ASSIMPTIONS.md`).
+> come from bench/hardware validation (see `HARDWARE_ASSUMPTIONS.md`).
 
 ## 5. Preview a plan without running
 
@@ -80,28 +80,44 @@ inspection in Google Earth.
 
 ## 6. Run a simulated mission
 
+Run `main.py` — this is the one file to run:
+
 ```bash
-python main.py --simulate --auto-start --headless \
-  --boundary missions/input/sample_survey.kml --line-spacing 50 --max-steps 40000
+python main.py                                 # GUI: native KML dialog + live camera/telemetry
+# or headless:
+python main.py --headless --boundary missions/input/sample_survey.kml --line-spacing 50 --max-steps 60000
 ```
+
+The full workflow is printed to the console, PHASE 1/6 – PHASE 6/6: startup
++ camera (started **before** arming), boundary KML selection, waypoint
+planning, GNSS home acquisition, pre-arm checks + arming, then the mission
+with telemetry sampling.
 
 Output:
 - `logs/usv.log` — structured JSON event log
 - `missions/planned/<id>.kml` — the planned route
+- `output/csv/<mission_id>/waypoints.csv` — planned survey route
+- `output/csv/<mission_id>/telemetry.csv` — 1 Hz state/depth log
+- `output/csv/<mission_id>/summary.csv` — mission summary (ID, home, waypoints…)
 - `output/reports/<id>.json` — the mission report (see §7)
 - `database/usv.db` — SQLite record of mission, waypoints, depth, report
+
+Failed missions: a critical fault (battery, thruster, sensor timeout) with a
+known home returns the boat home (`RETURNING_HOME`) instead of leaving the
+mission incomplete; summary.csv `auto_completed` is false in that case.
 
 ### Flags
 
 | Flag | Meaning |
 |---|---|
-| `--simulate` | run against simulated HAL (default) |
-| `--boundary <kml>` | boundary file (else interactive picker) |
+| `--simulate` / `--no-simulate` | simulated HAL (default) / real Raspberry Pi drivers |
+| `--boundary <kml>` | boundary file (else interactive picker / dialog) |
+| `--headless` | no GUI (text status + numbered KML menu) |
 | `--line-spacing <m>` | override line spacing |
 | `--max-steps <n>` | cap control-loop iterations |
 | `--dt <s>` | control-loop timestep |
-| `--auto-start` | skip interactive confirmations |
-| `--headless` | disable live UI |
+| `--kml-dir <dir>` | directory for the KML dialog/menu (default `missions/input`) |
+| `--out-dir <dir>` | output root for CSV/JSON (default `output`) |
 | `--hardware-test` | run the HAL self-test table instead of a mission |
 | `--config <yaml>` | base config file |
 

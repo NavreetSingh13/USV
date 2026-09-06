@@ -41,6 +41,7 @@ class SimulatedHardware:
     inject_battery_low: bool = False
     inject_camera_fault: bool = False
     inject_heading_fault: bool = False
+    inject_thruster_fault: bool = False
     seed: int | None = None
     config: SimulationConfig | None = None
     sim_config: SimulationConfig | None = None
@@ -236,7 +237,7 @@ class SimThrusters:
         self._last_right = 0.0
 
     def is_healthy(self) -> bool:
-        return self._healthy
+        return self._healthy and not getattr(self._hw, "inject_thruster_fault", False)
 
     @property
     def enabled(self) -> bool:

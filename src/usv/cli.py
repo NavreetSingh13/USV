@@ -27,6 +27,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Run against simulated hardware (default)",
     )
     parser.add_argument(
+        "--no-simulate",
+        dest="simulate",
+        action="store_false",
+        default=None,
+        help="Run against REAL hardware drivers (Raspberry Pi target)",
+    )
+    parser.add_argument(
         "--headless",
         action="store_true",
         default=False,
@@ -110,10 +117,11 @@ def _confirm(prompt: str) -> bool:
 def _run_hardware_test(app: Application) -> int:
     """Exercise every HAL interface and print a per-subsystem PASS/FAIL table.
 
-    Runs against the simulated HAL by default; when `--simulate` is absent it
-    still exercises whatever hardware is constructed (real drivers are not yet
-    shipped — see docs/HARDWARE_ASSUMPTIONS.md). Exits non-zero on any
-    healthy=False subsystem or missing readback.
+    Against the simulated HAL (default) this verifies the full software
+    instrument chain. With ``--no-simulate`` on a Raspberry Pi it exercises
+    the real serial/I2C/GPIO/PWM drivers — health checks and readbacks only,
+    never a commanded thrust. Exit non-zero on any unhealthy subsystem or
+    missing readback.
     """
     print("=== USV hardware self-test ===")
     print(f"Simulate mode: {app.simulate}")
@@ -149,7 +157,8 @@ def _run_hardware_test(app: Application) -> int:
         _check(
             "Battery",
             app.battery.is_healthy() and v > 0.0,
-            f"{v:.2f}V {a:.2f}A {pct}%" " (sim)" if app.simulate else "",
+            f"{v:.2f}V {a:.2f}A {(pct if pct is not None else 0.0):.0f}%"
+            + (" (sim)" if app.simulate else ""),
         )
     else:
         _check("Battery", False, "not initialized")
@@ -194,10 +203,17 @@ def _run_hardware_test(app: Application) -> int:
     if failures:
         print(f"Hardware self-test FAILED: {', '.join(failures)}")
         return 1
-    print(
-        "Hardware self-test PASSED (simulated HAL) — not a substitute for "
-        "physical bench/HIL validation."
-    )
+    if app.simulate:
+        print(
+            "Hardware self-test PASSED (simulated HAL) — not a substitute for "
+            "physical bench/HIL validation."
+        )
+    else:
+        print(
+            "Hardware self-test PASSED (real drivers, readback only) — this is "
+            "NOT a thrust test; see docs/HARDWARE_SETUP.md §4 before powering "
+            "thrusters."
+        )
     return 0
 
 
