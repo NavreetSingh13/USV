@@ -1,0 +1,63 @@
+# WiFi HaLow (IEEE 802.11ah) Configuration for Long-Range Communication
+#
+# This configuration enables the boat to communicate over WiFi HaLow for
+# distances up to 1 km in open areas. The link layer protocol is identical
+# to standard WiFi — only the physical interface and IP configuration change.
+#
+# To enable HaLow:
+#   1. Install HaLow hardware (e.g., Morse Micro MM6108, Newracom NRC7292)
+#   2. Configure wpa_supplicant for the HaLow interface
+#   3. Set wifi_halow.interface to your HaLow interface name (check `ip link`)
+#   4. Ensure both Pis are on the same HaLow network
+#
+# The boat and screen Pis must have matching:
+#   - link.enabled: true
+#   - link.ground_host: <screen_pi_halow_ip>
+#   - link.boat_bind_ip: <boat_pi_halow_ip>
+#   - link.telemetry_port, command_port, file_port, video_port
+
+schema_version: 5
+
+wifi_halow:
+  enabled: false                 # Set true to use HaLow instead of standard WiFi
+  interface: "wlan1"             # HaLow interface name (check with 'ip link')
+  ssid: "USV-HALOW"              # Network SSID
+  password: "changeme123"        # Pre-shared key (min 8 chars)
+  country_code: "US"             # Regulatory domain (US, EU, IN, etc.)
+  channel: 1                     # 1 MHz channels in sub-GHz band
+  bandwidth_mhz: 1               # 1, 2, 4, 8, 16 MHz
+  mcs_index: 10                  # MCS 0-10 (10 = highest rate ~15 Mbps @ 1 MHz)
+  tx_power_dbm: 20               # Max 30 dBm (1W) in US, lower in EU
+
+link:
+  # When HaLow is enabled, these ports are used over the HaLow interface.
+  # The protocol is identical — UDP/TCP over IP.
+  enabled: true
+  ground_host: "192.168.50.10"   # Screen Pi IP (HaLow or WiFi)
+  boat_bind_ip: "0.0.0.0"        # Bind to all interfaces (or specific HaLow IP)
+  telemetry_port: 14550
+  command_port: 14551
+  file_port: 14552
+  video_port: 14560
+
+  # HaLow-specific tuning (higher latency, lower bandwidth than WiFi)
+  telemetry_rate_hz: 2.0         # Reduce from 5-10 Hz to save airtime
+  heartbeat_timeout_s: 2.0       # Allow for HaLow latency
+  link_loss_timeout_s: 10.0      # Longer timeout for HaLow range
+  max_unattended_s: 60.0
+  loss_action: "return_home"     # safe_hold | return_home | continue
+  require_link_before_arm: true
+
+  # File transfer limits (reduce for HaLow bandwidth)
+  max_file_bytes: 5242880        # 5 MB max (vs 50 MB on WiFi)
+  file_socket_timeout_s: 30.0
+
+video:
+  # Reduce video quality for HaLow bandwidth (150-500 kbps typical)
+  enabled: true
+  fps: 3.0                       # Low frame rate for HaLow
+  fragment_payload_bytes: 1000   # Smaller fragments for reliability
+  reencode: true                 # MUST re-encode for HaLow
+  reencode_width: 320            # Small resolution
+  reencode_quality: 40           # Lower quality
+  max_frames: 0                  # Unlimited

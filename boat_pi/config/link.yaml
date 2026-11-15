@@ -1,0 +1,68 @@
+# Boat Pi Link Configuration
+# Copy this to boat_pi/config/link.yaml and edit for your link.
+#
+# Topology:
+#   screen station  <--Wi-Fi (or HaLow later)-->  this boat computer
+#
+# Addresses are learned automatically (ground_host: auto), so both Pis can use
+# ordinary DHCP Wi-Fi. The old static addresses (192.168.50.10 / .20) still
+# work if you prefer to pin them.
+
+link:
+  enabled: true
+
+  # -- addressing ---------------------------------------------------------- #
+  boat_bind_ip: 0.0.0.0            # bind all interfaces; set static IP if preferred
+  # "auto" learns the screen Pi's address from the first packet it sends.
+  # A literal IP or a hostname (usv-screen.local) also works if you want to
+  # pin it. Both Pis can therefore sit on ordinary DHCP Wi-Fi.
+  ground_host: auto
+
+  # -- ports (MUST match screen_pi/config/ground_station.yaml) ------------- #
+  telemetry_port: 14550
+  command_port: 14551
+  file_port: 14552
+  video_port: 14560
+
+  # -- telemetry cadence --------------------------------------------------- #
+  telemetry_rate_hz: 5.0
+
+  # -- supervision policy -------------------------------------------------- #
+  heartbeat_timeout_s: 2.0
+  link_loss_timeout_s: 6.0
+
+  # What the boat does when ground station link is lost:
+  #   safe_hold    - zero thrust, drift, wait for operator (DEFAULT, safest)
+  #   return_home  - steer back to acquired home position
+  #   continue     - finish mission regardless (only for attended/autonomous)
+  loss_action: safe_hold
+
+  # Hard ceiling on running with no operator. 0 = unlimited.
+  max_unattended_s: 0.0
+
+  # Safety gate: boat refuses to arm unless ground station is in contact
+  require_link_before_arm: true
+
+  # -- attended manual control --------------------------------------------- #
+  # The console must send MANUAL first. Setpoints are clamped to these limits
+  # on both Pis, ramped toward the request, and abandoned if they stop
+  # arriving. There is no raw motor/PWM command.
+  manual_max_throttle_pct: 60.0
+  manual_max_steering_pct: 60.0
+  manual_ramp_rate_pct_per_s: 120.0
+  manual_command_timeout_s: 1.0
+
+  # -- inbound boundary KMLs from the operator ----------------------------- #
+  inbound_dir: ./missions/inbound
+  max_file_bytes: 2000000
+  file_socket_timeout_s: 10.0
+  allow_param_override: true
+
+video:
+  enabled: true
+  fps: 8.0
+  fragment_payload_bytes: 1200
+  reencode: false
+  reencode_width: 320
+  reencode_quality: 50
+  max_frames: 0

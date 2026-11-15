@@ -1,0 +1,13 @@
+# DGPS Configuration (radio-linked GNSS with RTCM corrections)
+dgps:
+  enabled: false
+  port: "/dev/ttyAMA1"
+  baud: 115200
+  rtcm_port: ""
+  rtcm_baud: 115200
+  timeout_s: 1.0
+  max_fix_age_s: 3.0
+  min_satellites: 6
+  max_hdop: 2.0
+  min_fix_quality: 2
+  correction_timeout_s: 10.0

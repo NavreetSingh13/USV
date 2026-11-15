@@ -3,6 +3,66 @@
 All user-visible changes are tracked here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.4.0] - 2026-11-10
+
+### Removed
+- The E-stop switch, its GPIO readback driver, the `ArmBlock.ESTOP` arm-gate
+  block, and all associated configuration, telemetry, UI and test references.
+- The echo sounder and the entire depth/bathymetry pipeline: depth models,
+  database/CSV columns, telemetry fields, the screen depth track and kiosk
+  depth panel. This is now a navigation-only system with no echo-sounder link.
+
+### Changed
+- `CONFIG_SCHEMA_VERSION` is now **5**; all shipped YAML configs updated.
+- Safety architecture is documented as two layers: the boat-side failsafe and
+  the screen operator interlock. Drive power is cut at the battery/master
+  switch if the Pi itself fails.
+
+## [0.3.0] - 2026-11-07
+
+### Added
+- Two independent deployable packages: `boat_pi/` (vehicle computer) and
+  `screen_pi/` (operator console), each with its own `main.py`, config,
+  scripts, services, requirements and test suite.
+- Ground-station (`--remote`) mode on the boat: telemetry/video streaming and
+  mission commands over Wi-Fi or WiFi HaLow, with local key fallback.
+- Screen kiosk supervisor with two-step ARM interlock, link budget, host
+  health, UI watchdog and process re-exec recovery.
+- Regression test for UDP receive-loop resilience to transient socket errors.
+- `docs/` covering hardware setup, safety, deployment, operations, testing,
+  troubleshooting and range testing.
+
+### Changed
+- `main.py` is the single runtime entry point on each Pi. `usv.cli` now only
+  parses arguments and runs the readback-only hardware self-test.
+- Arm-gate semantics match the operating procedure: releasing during the hold
+  cancels the gesture, but releasing after the hold completes does not cancel
+  the countdown. HOLD/ABORT/RETURN_HOME, link loss and active alarms cancel it.
+- Optional DGPS and camera are skipped gracefully instead of failing startup.
+- Screen configuration consolidates physical buttons into `screen.yaml`.
+
+### Removed
+- Legacy root-level `src/`, `tests/`, `config/`, `docs/`, `scripts/`,
+  `services/`, `missions/`, `output/` and root `main.py`.
+- Redundant entry points and packaging helpers: `boat_pi/scripts/run_survey.py`,
+  `boat_pi/scripts/make_pi_bundle.py`, the stale screen service copy, and the
+  root meta-requirements file.
+- Unused optional dependencies from both requirements files.
+
+### Fixed
+- Screen RX loop and boat ground-link RX loop no longer die permanently on
+  Windows `WSAECONNRESET`/transient `OSError`.
+- Screen mission loading supports multiple uploaded missions, local-KML upload
+  fallback and automatic load completion during UI refresh.
+- Kiosk windowed mode wires a real restart handler for UI-liveness recovery.
+- Camera HAL contract standardised on `capture_frame()`; battery percentage is
+  optional; simulated drivers implement their abstract interfaces.
+
+### Tests
+- Both pytest suites pass; `ruff`, both `mypy` configurations and protocol
+  parity are clean. Hardware-in-the-loop and on-water validation are **not**
+  claimed by the automated suite.
+
 ## [0.2.0] - 2026-09-06
 
 ### Added

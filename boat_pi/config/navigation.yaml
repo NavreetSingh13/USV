@@ -1,0 +1,34 @@
+control:
+  heading_kp: 1.2
+  heading_ki: 0.02
+  heading_kd: 0.15
+  loop_rate_hz: 10.0
+  max_thrust_pct: 80.0
+  speed_kp: 0.6
+  speed_ki: 0.01
+  speed_kd: 0.05
+  turn_kp: 1.5
+  turn_ki: 0.03
+  turn_kd: 0.1
+  forward_gain: 1.0
+  steering_gain: 1.0
+  max_forward_pct: 80.0
+  max_turn_pct: 60.0
+  ramp_rate_pct_per_s: 100.0
+  turn_deadband_pct: 2.0
+  cte_gain: 0.5
+  max_cross_track_correction_pct: 30.0
+  transition_heading_threshold_deg: 30.0
+  transition_forward_pct: 15.0
+
+mission:
+  line_spacing_m: 5.0
+  planned_speed_mps: 1.5
+  waypoint_capture_radius_m: 1.5
+  survey_orientation_deg: 0.0
+  min_segment_length_m: 5.0
+  turn_radius_m: 3.0
+  boundary_margin_m: 2.0
+  waypoint_tolerance_m: 1.5
+  return_home_tolerance_m: 3.0
+  max_mission_duration_s: 3600.0

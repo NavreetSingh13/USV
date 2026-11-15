@@ -1,0 +1,29 @@
+# Boat Pi Default Configuration — Survey USV
+# 
+# Hardware-specific overrides go in config/hardware.yaml (gitignored).
+# WiFi HaLow settings go in config/wifi_halow.yaml.
+# 
+# For production deployment, copy hardware.yaml.template to hardware.yaml
+# and wifi_halow.yaml.template to wifi_halow.yaml, then edit with
+# your verified physical parameters.
+
+schema_version: 5
+
+# ============================================================
+# GNSS / DGPS (u-blox F9P) — OPTIONAL
+# ============================================================
+# If DGPS is not connected, the workflow continues with standard GNSS.
+# The hardware self-test will SKIP (not fail) DGPS-specific checks.
+gnss:
+  port: /dev/ttyAMA0
+  baud: 115200
+  timeout_s: 1.0
+  max_fix_age_s: 3.0
+  min_satellites: 6
+  max_hdop: 2.5
+  min_fix_quality: 1
+  heading_valid: false
+  position_freshness_s: 1.0
+  update_rate_hz: 10.0
+  
+  refresh_rate_hz: 5.0

@@ -1,0 +1,33 @@
+# Screen Pi (operator console) Python requirements
+#
+# Install into a virtual environment on the Raspberry Pi:
+#   python3 -m venv --system-site-packages venv
+#   source venv/bin/activate
+#   pip install -r requirements.txt
+#
+# --system-site-packages keeps apt-installed libraries (RPi.GPIO, tkinter,
+# Pillow) visible from inside the venv.
+#
+# System packages installed by scripts/setup_pi.sh:
+#   python3-tk python3-yaml python3-pil python3-pil.imagetk
+#   python3-rpi.gpio iw wireless-tools ethtool avahi-daemon
+#   network-manager (nmcli, used by scripts/wifi_setup.py)
+
+# Core runtime
+pyyaml>=6.0                 # config files (gs.config, kiosk.config)
+pillow>=10.0                # decoded video frames and the kiosk widgets (kiosk.ui)
+
+# Physical button panel (optional hardware; imported lazily)
+# On Raspberry Pi OS prefer: sudo apt install python3-rpi.gpio
+RPi.GPIO>=0.7 ; platform_machine == "armv7l" or platform_machine == "aarch64"
+
+# The Wi-Fi setup window uses only the standard library (tkinter + nmcli),
+# so it needs no extra Python package.
+
+# Development / verification
+pytest>=7.4
+pytest-cov>=4.1
+ruff>=0.5
+black>=23.0
+mypy>=1.9
+types-pyyaml>=6.0

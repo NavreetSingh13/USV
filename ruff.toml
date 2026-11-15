@@ -1,0 +1,26 @@
+# Ruff configuration.
+#
+# Deliberately minimal. The rule set is left at ruff's defaults so that adding
+# a stricter selection here does not retro-flag the whole existing codebase.
+#
+# The one non-default setting is the vendored protocol copy: it must stay
+# byte-identical to the boat's src/usv/link/protocol.py, which a test
+# enforces. An auto-formatter that reorders its imports would silently break
+# that mirror, so the file is excluded and re-generated with
+# `python screen_pi/sync_protocol.py`.
+
+exclude = [
+    "screen_pi/gslink/protocol.py",
+]
+
+[lint]
+# Two stylistic rules that conflict with deliberate choices in this codebase:
+#
+# S110 (try/except/pass): the RX, ACK-callback and shutdown paths must not
+#   let one bad packet, one misbehaving subscriber or one failed socket
+#   close take down the console thread that is keeping the operator's link
+#   alive. Swallowing there is the point.
+# SIM102 (collapsible if): the guard-then-case nesting is kept because the
+#   outer condition is the precondition and the inner one is the action;
+#   merging them hides which is which at a glance.
+ignore = ["S110", "SIM102"]

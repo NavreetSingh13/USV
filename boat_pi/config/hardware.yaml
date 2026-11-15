@@ -1,0 +1,83 @@
+# Hardware configuration — MUST BE VERIFIED against the physical build before
+# any real (non-simulation) run. These values drive the real drivers in
+# usv.hal.real; they cannot be derived from motor KV or the RadioLink manual
+# alone. Run `python main.py --no-simulate --hardware-test` (Pi) to exercise them.
+#
+# Loaded on its own by tests/hil/ and layered over config/default.yaml by the
+# CLI (hardware.yaml sections override default.yaml automatically).
+
+schema_version: 5
+
+gnss:
+  # RadioLink M10N/SE100 on UART. Baud must match the actual module config
+  # (do not assume; verify with a serial terminal first).
+  port: /dev/ttyAMA0
+  baud: 115200
+  timeout_s: 1.0
+  max_fix_age_s: 3.0
+  min_satellites: 6
+  max_hdop: 2.5
+  min_fix_quality: 1
+  heading_valid: false     # true only if an actual compass sensor is verified
+  position_freshness_s: 1.0
+  update_rate_hz: 10.0
+
+home_acquisition:
+  min_samples: 50
+  max_duration_s: 60.0
+  max_std_dev_m: 5.0
+  min_satellites: 6
+  max_hdop: 2.5
+  sample_interval_s: 0.2
+  min_fix_quality: 1
+
+thrusters:
+  # Two 50 A bidirectional ESCs driving two 860 KV T60 CW/CCW thrusters.
+  # ESC (Bidirectional 50A 2-6S UBEC 5A): documented control range 1000-2000us,
+  # neutral 1500us, throttle must be at neutral at power-on. VERIFY on the bench
+  # before first water use (HARDWARE_SETUP.md).
+  # BCM 12 / 13 = physical pins 32 / 33 on the 40-pin header (GPIO 0/1 are
+  # NOT exposed on the modern header; do not use them).
+  left_esc_output: 12       # BCM GPIO pin (physical pin 32)
+  right_esc_output: 13      # BCM GPIO pin (physical pin 33)
+  pwm_frequency_hz: 50
+  min_pulse_us: 1000
+  neutral_pulse_us: 1500
+  max_pulse_us: 2000
+  startup_pulse_us: 1500
+  ramp_rate_pct_per_s: 100.0
+  max_allowed_command_pct: 100.0
+  command_timeout_s: 0.5
+  neutral_timeout_s: 1.0
+  motor_invert_left: false   # VERIFY direction after wiring
+  motor_invert_right: false  # VERIFY direction after wiring
+  mixing_mode: differential
+  calibration_pulse_us: 1500
+  watchdog_enabled: true
+  pwm_backend: lgpio         # lgpio = on-chip GPIO controller (no daemon, no root);
+                             # pigpio = pigpiod daemon (not installed on this Pi)
+
+battery:
+  # Assumed INA226-compatible monitor on the I2C bus.
+  i2c_bus: 1
+  i2c_address: 0x40
+  device: ina226
+  shunt_resistance_ohm: 0.002   # MUST match the physical shunt resistor
+  max_expected_current_a: 60.0
+  i2c_speed_hz: 100000
+  voltage_min_v: 18.0
+  voltage_max_v: 25.2
+  warning_threshold_v: 21.0
+  critical_threshold_v: 19.5
+  hysteresis_v: 0.5
+  min_recovery_threshold_v: 21.5
+  debounce_duration_s: 2.0
+  low_current_draw_a: 0.0
+
+compass:
+  enabled: false        # false = use GNSS course fallback (invalid at rest)
+  port: /dev/ttyUSB1
+  baud: 4800
+  timeout_s: 1.0
+  protocol: nmea_hdt
+  max_age_s: 1.0

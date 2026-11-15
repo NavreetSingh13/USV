@@ -1,0 +1,31 @@
+[Unit]
+Description=USV Screen Pi Kiosk (optional systemd launcher)
+# Prefer scripts/install_autostart.sh on a Pi with an auto-login desktop:
+# the kiosk needs the desktop session's DISPLAY and XAUTHORITY, which a
+# system unit only has if they are guessed correctly. This unit is kept for
+# headless/embedded images where there is no desktop session at all.
+After=network-online.target graphical.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/usv/screen_pi
+ExecStart=/home/pi/usv/screen_pi/scripts/start_screen.sh
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=usv-screen
+
+# Resource limits
+MemoryLimit=512M
+CPUQuota=80%
+
+# Environment
+Environment=PYTHONUNBUFFERED=1
+Environment=DISPLAY=:0
+Environment=XAUTHORITY=/home/pi/.Xauthority
+
+[Install]
+WantedBy=graphical.target

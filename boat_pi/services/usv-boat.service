@@ -1,0 +1,30 @@
+[Unit]
+Description=USV Boat Computer (remote/headless)
+# The boat Pi has no display in normal operation: the operator console lives
+# on the other Pi. This unit therefore runs the stack in --remote --headless
+# mode, which starts the link, mission executor and telemetry but no GUI.
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/usv/boat_pi
+ExecStart=/home/pi/usv/boat_pi/scripts/start_boat.sh --remote --headless
+# Always: a boat that is out of range and therefore crash-looping must keep
+# trying to come back, not stay down until someone walks out to it.
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=usv-boat
+
+# Resource limits: leave headroom for the camera pipeline.
+MemoryLimit=768M
+CPUQuota=90%
+
+# Environment
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

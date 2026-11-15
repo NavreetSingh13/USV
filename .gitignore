@@ -1,20 +1,52 @@
+# Virtual environments
 .venv/
+venv/
+
+# Python caches
 __pycache__/
 *.pyc
-logs/*.log*
-output/reports/*.json
-output/csv/
-output/video/
-missions/planned/*.kml
-missions/completed/
-database/usv.db
-database/*.db-wal
-database/*.db-shm
+*.pyo
+*.pyd
+
+# Test / lint / type caches
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
 .coverage
+htmlcov/
+
+# Packaging
 *.egg-info/
 build/
 dist/
 pi/
+
+# Runtime logs
+logs/*.log*
+boat_pi/logs/*.log*
+screen_pi/logs/*.log*
+
+# Mission outputs (keep .gitkeep files)
+boat_pi/output/csv/
+boat_pi/output/video/
+boat_pi/output/reports/*.json
+boat_pi/output/statistics/
+boat_pi/output/visualization/
+boat_pi/missions/planned/*.kml
+boat_pi/missions/inbound/*
+boat_pi/missions/completed/*
+screen_pi/output/*.csv
+screen_pi/output/*.json
+screen_pi/output/video/
+screen_pi/missions/inbound/*
+
+# Databases
+database/*.db
+database/*.db-wal
+database/*.db-shm
+boat_pi/database/*.db
+boat_pi/database/*.db-wal
+boat_pi/database/*.db-shm
+
+# Local machine configuration
+*.local.yaml

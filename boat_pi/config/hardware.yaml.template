@@ -1,0 +1,111 @@
+# Hardware-Specific Configuration — MUST BE VERIFIED AGAINST PHYSICAL BUILD
+#
+# Copy this file to config/hardware.yaml and edit with your verified parameters.
+# This file is gitignored — each boat has its own calibrated values.
+#
+# Run `python main.py --no-simulate --hardware-test` to exercise all drivers
+# and validate readings before first water use.
+
+schema_version: 5
+
+gnss:
+  # u-blox F9P on UART. Baud must match actual module config.
+  # Verify with serial terminal first (screen /dev/ttyAMA0 115200).
+  port: /dev/ttyAMA0
+  baud: 115200
+  timeout_s: 1.0
+  max_fix_age_s: 3.0
+  min_satellites: 6
+  max_hdop: 2.5
+  min_fix_quality: 1
+  heading_valid: false     # true only if actual compass sensor verified
+  position_freshness_s: 1.0
+  update_rate_hz: 10.0
+
+# DGPS/RTK (optional). If disabled or not present the workflow continues
+# with standard GNSS and the hardware self-test reports DGPS as SKIP.
+dgps:
+  enabled: false
+  port: /dev/ttyAMA1
+  baud: 115200
+  rtcm_port: ""            # e.g. /dev/ttyUSB2 for RTCM correction input
+  rtcm_baud: 115200
+  timeout_s: 1.0
+  max_fix_age_s: 3.0
+  min_satellites: 6
+  max_hdop: 2.0
+  min_fix_quality: 2
+  correction_timeout_s: 10.0
+
+home_acquisition:
+  min_samples: 50
+  max_duration_s: 60.0
+  max_std_dev_m: 5.0
+  min_satellites: 6
+  max_hdop: 2.5
+  sample_interval_s: 0.2
+  min_fix_quality: 1
+
+thrusters:
+  # Two 50A Bidirectional ESCs driving two 860KV T60 CW/CCW thrusters.
+  # ESC documented range: 1000-2000us, neutral 1500us.
+  # MUST be at neutral at power-on. VERIFY on bench before first water use.
+  #
+  # Wiring (BCM pins on 40-pin header):
+  #   Left ESC  -> GPIO 12 (physical pin 32) - white wire
+  #   Right ESC -> GPIO 13 (physical pin 33) - black wire
+  #   GND       -> GPIO 30, 34 (physical pins 30, 34) - brown wires
+  left_esc_output: 12        # BCM GPIO 12 (pin 32)
+  right_esc_output: 13       # BCM GPIO 13 (pin 33)
+  pwm_frequency_hz: 50
+  min_pulse_us: 1000
+  neutral_pulse_us: 1500
+  max_pulse_us: 2000
+  startup_pulse_us: 1500
+  ramp_rate_pct_per_s: 100.0
+  max_allowed_command_pct: 100.0
+  command_timeout_s: 0.5
+  neutral_timeout_s: 1.0
+  motor_invert_left: false   # VERIFY direction after wiring
+  motor_invert_right: false  # VERIFY direction after wiring
+  mixing_mode: differential
+  calibration_pulse_us: 1500
+  watchdog_enabled: true
+  pwm_backend: lgpio         # lgpio = on-chip (no daemon); pigpio = pigpiod
+
+battery:
+  # INA226-compatible monitor on I2C bus.
+  i2c_bus: 1
+  i2c_address: 0x40
+  device: ina226
+  shunt_resistance_ohm: 0.002   # MUST match physical shunt resistor
+  max_expected_current_a: 60.0
+  i2c_speed_hz: 100000
+  voltage_min_v: 18.0
+  voltage_max_v: 25.2
+  warning_threshold_v: 21.0
+  critical_threshold_v: 19.5
+  hysteresis_v: 0.5
+  min_recovery_threshold_v: 21.5
+  debounce_duration_s: 2.0
+  low_current_draw_a: 0.0
+
+compass:
+  enabled: false         # false = use GNSS course fallback (invalid at rest)
+  port: /dev/ttyUSB1
+  baud: 4800
+  timeout_s: 1.0
+  protocol: nmea_hdt
+  max_age_s: 1.0
+
+wifi_halow:
+  # Optional 802.11ah long-range radio. Leave disabled for same-network WiFi.
+  enabled: false
+  interface: wlan1
+  ssid: usv-halow
+  password: usv-halow-pass
+  country_code: US
+  channel: 1
+  bandwidth_mhz: 1
+  mcs_index: 0
+  tx_power_dbm: 20

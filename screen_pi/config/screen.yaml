@@ -1,0 +1,73 @@
+# Screen Pi Kiosk Configuration
+# 
+# Copy this to screen_pi/config/screen.yaml and adjust for your hardware
+
+config_version: 1
+
+screen:
+  # ---------------------------------------------------------------- pairing --
+  ground_config: "../config/ground_station.yaml"
+
+  # ---------------------------------------------------------------- display --
+  fullscreen: true
+  cursor_hide_ms: 3000
+  min_width: 800
+  min_height: 480
+  text_scale: 1.0
+  touch_target_px: 48
+  show_log_panel: true
+  log_panel_rows: 8
+  idle_lock_s: 300
+  idle_lock_dim: 0.4
+
+  # ---------------------------------------------------------------- buttons --
+  # "BUTTON=GPIO,..." on BCM pins. Empty = touch-only.
+  # Physical buttons for ABORT, HOLD, RETURN_HOME (safety-critical).
+  # Example: "ABORT=27,HOLD=22,RETURN_HOME=23,PAUSE=24,START=25"
+  gpio_buttons: ""
+  button_debounce_ms: 40
+  button_pullup: true
+  safety_hold_ms: 1200
+  abort_immediate: true
+
+  # --------------------------------------------------------------- arming ----
+  require_two_step_arm: true
+  arm_hold_ms: 1500
+  arm_countdown_s: 3
+
+  # --------------------------------------------------------- link budget -----
+  video_assume_fps: 10.0
+  video_assume_width: 320
+  video_assume_quality: 50
+  link_budget_kbps: 1500.0
+  video_budget_pct: 60.0
+  
+  # HaLow budget (much lower)
+  # link_budget_kbps_halow: 500.0
+  # video_budget_pct_halow: 50.0
+
+  # ------------------------------------------------------------- watchdog ----
+  ui_watchdog_s: 8.0
+  ui_restart_max: 5
+  restart_window_s: 300.0
+  restart_backoff_s: 3.0
+
+  # ---------------------------------------------------------------- health ---
+  health_interval_s: 2.0
+  cpu_temp_warn_c: 70.0
+  cpu_temp_crit_c: 80.0
+  ram_warn_free_mb: 150.0
+  ram_crit_free_mb: 60.0
+  storage_warn_free_mb: 2000.0
+  storage_crit_free_mb: 500.0
+
+  # --------------------------------------------------------- housekeeping ----
+  storage_path: /var/lib/usv-screen
+  video_dir: /var/lib/usv-screen/video
+  event_log_dir: /var/log/usv-screen
+  log_to_file: true
+  log_max_mb: 20.0
+  video_max_mb: 2048.0
+  video_max_minutes: 60
+  record_video: true
+  auto_start: true

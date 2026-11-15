@@ -1,222 +1,529 @@
-# Autonomous Bathymetry USV — Software Stack
+# USV Autonomous Survey Platform — Two-Pi Architecture
 
-Reference implementation for a Raspberry Pi–based autonomous bathymetry
-survey vehicle (GNSS + dual-thruster differential drive + echo sounder,
-no flight controller). Full architecture/safety/testing rationale lives in
-[`docs/DESIGN_SPEC.md`](docs/DESIGN_SPEC.md).
+Commercial-grade software for an autonomous survey USV built from two
+Raspberry Pis:
 
-> **Status: CODE-READY FOR HARDWARE VALIDATION.** The software stack is
-> verified by 166 automated tests + static analysis and an end-to-end
-> simulation, and ships **real Raspberry Pi drivers** for every HAL device
-> (`src/usv/hal/real/`), unit- and integration-tested via injected fakes.
-> **No physical bench, HIL, or water test has been performed** — every
-> physical parameter (baud rates, I2C address, pulse endpoints, wiring)
-> still needs on-boat verification. See [`docs/HARDWARE_READINESS.md`](docs/HARDWARE_READINESS.md)
-> and [`docs/VERIFICATION_REPORT.md`](docs/VERIFICATION_REPORT.md).
+| Package | Runs on | Role |
+|---------|---------|------|
+| **`boat_pi/`** | Boat Pi (Raspberry Pi 4/5) | Owns propulsion, navigation, sensors, mission execution and every failsafe. |
+| **`screen_pi/`** | Operator Pi with touchscreen | Operator console: link health, map, video, mission upload and mission commands. |
 
-## Project structure
+The two Pis talk over ordinary Wi-Fi today and can be moved to **Wi-Fi HaLow
+(IEEE 802.11ah)** for roughly 1 km range without changing the application
+protocol.
 
+`main.py` is the runtime entry point in **both** folders. All legacy root-level
+`src/`, `tests/`, `config/`, `docs/`, `scripts/` and `services/` trees have been
+removed; `boat_pi/` and `screen_pi/` are the only deployable projects.
+
+> **One-file guide:** [`COMPLETE_WORKFLOW.md`](COMPLETE_WORKFLOW.md) contains
+> the full setup, wireless connection, operating workflow and every command in
+> one place. Use it as the field checklist; the documents below add detail.
+
+> **Verification status:** the software is complete and covered by automated
+> simulation/integration tests. It has **not** been validated by hardware-in-
+> the-loop (HIL) testing on a physical boat or in water in this repository.
+> Complete the bench checks in [`docs/HARDWARE_SETUP.md`](docs/HARDWARE_SETUP.md)
+> before the first powered test, and perform an attended water trial before
+> commercial operation.
+
+---
+
+## 1. Repository Layout
+
+```text
+usv/
+├── boat_pi/                         # Deploy to the boat Pi
+│   ├── main.py                      # SINGLE runtime entry point
+│   ├── config/
+│   │   ├── default.yaml             # Base configuration
+│   │   ├── hardware.yaml            # Bench-verified pins/ports (edit this)
+│   │   ├── hardware.yaml.template   # Reference copy
+│   │   ├── link.yaml                # Radio link, ports, loss action
+│   │   ├── wifi_halow.yaml          # Optional 802.11ah settings
+│   │   ├── dgps.yaml                # Optional DGPS/RTK settings
+│   │   ├── navigation.yaml          # PID, mission geometry, speed
+│   │   ├── mission.yaml             # Mission defaults
+│   │   ├── battery.yaml / camera.yaml / safety.yaml
+│   │   └── logging.yaml / telemetry.yaml
+│   ├── src/usv/                     # Boat application package
+│   │   ├── application.py           # Lifecycle / phase orchestration
+│   │   ├── cli.py                   # Args + readback-only hardware self-test
+│   │   ├── camera/  control/  diagnostics/  gis/
+│   │   ├── hal/                     # HAL interfaces, real drivers, simulation
+│   │   ├── link/                    # Ground-station link + wire protocol
+│   │   ├── logging/  mission/  models/  navigation/
+│   │   ├── persistence/             # CSV, SQLite, reports
+│   │   ├── safety/                  # Failsafe FSM, watchdogs, link watchdog
+│   │   ├── telemetry/               # Local telemetry sender (optional)
+│   │   └── ui/                      # Tk GUI, terminal, headless display
+│   ├── missions/
+│   │   ├── input/                   # Survey boundary KMLs
+│   │   ├── inbound/                 # KMLs uploaded by the operator
+│   │   ├── planned/                 # Generated lawnmower plans
+│   │   └── completed/
+│   ├── output/                      # csv/, reports/, video/
+│   ├── logs/
+│   ├── scripts/
+│   │   ├── setup_pi.sh              # One-time Pi bring-up
+│   │   ├── start_boat.sh            # systemd entry wrapper
+│   │   ├── run_mission.sh           # Convenience mission launcher
+│   │   ├── load_mission.py          # Plan preview / KML inspection
+│   │   └── deploy.sh                # Copy both packages over SSH
+│   ├── services/usv-boat.service
+│   └── tests/                       # unit/ + integration/
+│
+├── screen_pi/                       # Deploy to the operator Pi
+│   ├── main.py                      # SINGLE runtime entry point (kiosk/headless)
+│   ├── config/
+│   │   ├── screen.yaml              # Display, buttons, arming, health
+│   │   └── ground_station.yaml      # Link addresses/ports (must match boat)
+│   ├── gs/                          # Ground-station model: link, map, video,
+│   │                                # mission transfer, recorder
+│   ├── gslink/protocol.py           # Vendored copy of the boat wire protocol
+│   ├── kiosk/                       # Supervisor, arm gate, input map, UI,
+│   │                                # budget, health, watchdog
+│   ├── scripts/
+│   │   ├── setup_pi.sh
+│   │   └── start_screen.sh
+│   ├── services/usv-screen.service
+│   ├── sync_protocol.py             # Protocol parity check/sync
+│   └── tests/
+│
+├── docs/                            # Detailed operator and engineering docs
+├── ruff.toml                        # Shared lint configuration
+└── opencode.json
 ```
-USV/
-├── main.py                 # The one file to run — start here
-├── conftest.py             # pytest bootstrap (adds src/ to sys.path)
-├── pytest.ini              # pytest config (registers the hil marker)
-├── requirements.txt        # Runtime + dev dependencies
-├── TRANSFER_TO_PI.md       # How to deploy to the Raspberry Pi (Thonny)
-├── pi/                     # GENERATED deployment bundle for the Pi (gitignored)
-├── config/                 # All configuration (default.yaml, hardware.yaml)
-├── database/               # SQLite schema (+ runtime-built DB)
-├── missions/
-│   ├── input/                # Boundary KML files you provide
-│   ├── planned/               # Generated planned-route KML (gitignored)
-│   └── completed/
-├── output/                 # Per-mission CSV + JSON reports (gitignored)
-├── logs/                   # Rotating structured JSON logs (gitignored)
-├── services/
-│   └── usv.service            # systemd unit template
-├── scripts/
-│   ├── make_pi_bundle.py      # Builds the self-contained pi/ deploy folder
-│   ├── run_survey.py          # KML-driven full-workflow test entry point
-│   ├── load_mission.py        # Preview a planned mission without running it
-│   └── setup_pi.sh            # One-shot Raspberry Pi bring-up
-├── docs/
-│   ├── DESIGN_SPEC.md
-│   ├── USER_GUIDE.md          # How to install/plan/run (simulation)
-│   ├── TESTING.md             # Test layers, determinism, fault injection
-│   ├── HARDWARE_SETUP.md      # Target wiring/integration (NOT executed)
-│   ├── HARDWARE_READINESS.md  # Honest readiness levels
-│   ├── HARDWARE_ASSUMPTIONS.md# Every unverified physical assumption
-│   ├── SAFETY.md / NAVIGATION.md / MISSION_PLANNING.md / TROUBLESHOOTING.md
-│   ├── DEPLOYMENT.md
-│   ├── REQUIREMENTS_TRACEABILITY.md
-│   └── VERIFICATION_REPORT.md # Measured verification evidence
-├── src/usv/                  # The package: config, models, hal, gis,
-│                              # control, mission, safety, logging,
-│                              # diagnostics, application.py
-└── tests/
-    ├── unit/                  # Pure-logic + real-driver (fake-injected) tests
-    ├── integration/            # MissionExecutor vs SimulatedHardware
-    ├── simulation/             # Full Application-layer end-to-end run
-    └── hil/                    # HIL smoke test (Raspberry Pi only, gated by USV_HIL=1)
-```
 
-**What's real vs. to-be-validated:** everything under `src/usv/`, `main.py`,
-`scripts/`, and `tests/` is working, tested code. The real
-hardware drivers live in `src/usv/hal/real/` and are fully implemented
-(NMEA GNSS/echo/compass over pyserial, INA226 battery over smbus2, servo-PWM
-thrusters + E-stop over pigpio, libcamera camera) — they are unit-tested with
-injected fakes but have **not** been exercised on physical hardware. All
-physical parameters (device paths, baud rates, I2C address/shunt, pulse
-endpoints, polarity, PID gains) remain `TODO(HARDWARE_VALIDATION)` and MUST be
-bench-checked per `docs/HARDWARE_SETUP.md`. `services/usv.service` is a
-systemd template; `tests/hil/` is a gated on-boat smoke test.
+---
 
-## Quick start (simulation, any machine)
+## 2. Hardware
+
+### Boat Pi
+
+| Component | Specification | Connection |
+|-----------|---------------|------------|
+| GNSS / DGPS | u-blox F9P-class receiver, RTK capable; DGPS optional | UART `/dev/ttyAMA0` @ 115200 |
+| Thrusters | 2× T60 860 KV, CW/CCW | Left ESC → BCM GPIO 12 (physical pin 32), white signal wire |
+| | | Right ESC → BCM GPIO 13 (physical pin 33), black signal wire |
+| ESC ground | Brown wires | Physical pins 30 and 34 (GND) |
+| ESCs | 2× 50 A bidirectional | 1000 µs reverse / 1500 µs neutral / 2000 µs forward @ 50 Hz |
+| Battery monitor | INA226 | I²C bus 1, address `0x40`, shunt `0.002 Ω` |
+| Camera | Pi Camera Module 3 / HQ | CSI — **optional** |
+| Radio | Wi-Fi or Wi-Fi HaLow | `wlan0` / `wlan1` |
+
+Missing DGPS and camera are **skipped, not fatal**. The mission workflow
+continues with standard GNSS and without video.
+
+### Screen Pi
+
+| Component | Specification |
+|-----------|---------------|
+| Display | 7–10" HDMI/DSI touchscreen, 800×480 minimum |
+| Radio | Wi-Fi or Wi-Fi HaLow matching the boat |
+| Buttons (optional) | `START`, `PAUSE`, `RESUME`, `HOLD`, `RETURN_HOME`, `ABORT` on BCM GPIO |
+| Package | `python3-tk`, `python3-pil.imagetk`, `python3-rpi.gpio` |
+
+---
+
+## 3. Quick Start — Simulation (one computer)
+
+Use two terminals from the repository root.
 
 ```bash
-git clone <repo> USV && cd USV
-python -m venv .venv
-# Windows: .venv\Scripts\activate     Linux/macOS: source .venv/bin/activate
+# Terminal 1 — boat (simulated HAL, no hardware needed)
+cd boat_pi
+python -m venv venv
+# Linux / macOS: source venv/bin/activate
+# Windows PowerShell: .\venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+python main.py --simulate --headless \
+  --boundary missions/input/sample_survey.kml \
+  --max-steps 80000
 ```
-
-The project ships without packaging metadata on purpose. `main.py` and
-`conftest.py` put `src/` on `sys.path` for you, so you do **not** need
-`PYTHONPATH` or an editable install:
 
 ```bash
-python -c "import usv; print(usv.__version__)"
-python -m pytest tests/ -q        # full suite (166 passing, 1 HIL skipped)
-python main.py --help
+# Terminal 2 — screen (headless console)
+cd screen_pi
+python -m venv venv
+# Linux / macOS: source venv/bin/activate
+# Windows PowerShell: .\venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python main.py --headless --duration 60
 ```
 
-Static analysis (also run in CI-minded workflows):
+A full local mission prints `[PHASE 1/6]` … `[PHASE 6/6]`, writes the planned
+KML, telemetry CSV, summary CSV and JSON report, and finishes with
+`final state: COMPLETED` when all waypoints are reached.
+
+> The shipped `boat_pi/config/link.yaml` requires a live ground station before
+> arming (`require_link_before_arm: true`). For a single-process simulation,
+> either run the screen kiosk at the same time or temporarily copy the config
+> and set `link.enabled: false`.
+
+---
+
+## 4. Production Deployment (layman summary)
+
+Full details, including wiring and bench checks, are in
+[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) and
+[`docs/HARDWARE_SETUP.md`](docs/HARDWARE_SETUP.md).
+
+### 4.1 Copy the software
 
 ```bash
-python -m ruff check .
-python -m black --check .
-python -m mypy src
+# From the development machine
+scp -r boat_pi   pi@<boat-pi-ip>:/home/pi/usv/
+scp -r screen_pi pi@<screen-pi-ip>:/home/pi/usv/
 ```
 
-## Running a mission — `main.py` is the one file you run
+### 4.2 Boat Pi — one-time setup
 
 ```bash
-python main.py                                          # GUI: file dialog + live camera/telemetry
-python main.py --boundary missions/input/sample_survey.kml --line-spacing 50
-python main.py --headless --boundary missions/input/sample_survey.kml --line-spacing 50 --max-steps 60000
+ssh pi@<boat-pi-ip>
+cd /home/pi/usv/boat_pi
+sudo bash scripts/setup_pi.sh
+sudo reboot
 ```
 
-For a scriptable, non-interactive **acceptance test of the full workflow from
-a KML file** (sim or real hardware), use `scripts/run_survey.py`, which drives
-the exact same PHASE 1–6 mission core:
+After reboot:
 
 ```bash
-python scripts/run_survey.py missions/input/sample_survey.kml   # simulated
-python scripts/run_survey.py missions/input/survey.kml --no-simulate   # REAL hardware on the Pi
+cd /home/pi/usv/boat_pi
+python3 -m venv --system-site-packages venv
+source venv/bin/activate
+pip install -r requirements.txt
+
+# Verify the hardware readback path. This NEVER commands thrust.
+python main.py --no-simulate --hardware-test --tolerant-hardware
 ```
 
-See `TRANSFER_TO_PI.md` for the exact file list to copy to the Raspberry Pi for
-use in Thonny.
+The venv is created with `--system-site-packages` on purpose: `picamera2`,
+`lgpio` and `smbus2` come from apt and would otherwise be invisible.
 
-Every phase is printed to the console for reference:
+Edit `config/hardware.yaml` with **measured** values before connecting
+thrusters: ESC GPIO pins, pulse endpoints, motor invert flags, GNSS port/baud
+and battery shunt.
 
-| Phase | What happens |
-|---|---|
-| **1/6 Startup + camera** | Load config, hardware self-test, pre-launch checks. The camera is started **before** any arming so live video/capture exists for the whole mission. |
-| **2/6 Boundary KML** | The survey boundary is chosen with a native **"choose file" dialog** on the boat's display (or via `--boundary`; in `--headless` mode a numbered console menu). |
-| **3/6 Plan** | A lawnmower ("boustrophedon") waypoint grid is generated from the KML and exported to `output/csv/<mission_id>/waypoints.csv` (planned route also written to `missions/planned/<mission_id>.kml`). |
-| **4/6 Home** | The GNSS/DGPS receiver is turned on and the live fix is averaged (`>=50` samples, std-dev/HDOP gated) into a validated home position. |
-| **5/6 Checks + arm** | Pre-arm checks (GNSS health, battery voltage, thrusters, mission loaded, home set). On **any** failure the motors are NOT armed. On success the motors are armed. |
-| **6/6 Mission + logging** | The boat runs the waypoint plan using the exact GNSS/DGPS fix. `telemetry.csv` is logged at 1 Hz, and on completion/abort `summary.csv` (mission ID, home pos, waypoints, battery, auto-completion flag) and a JSON report are written. |
+### 4.3 Screen Pi — one-time setup
 
-### Fail-safe behaviour (Phase 6)
+```bash
+ssh pi@<screen-pi-ip>
+cd /home/pi/usv/screen_pi
+sudo bash scripts/setup_pi.sh
+sudo bash scripts/install_autostart.sh
+sudo reboot
+```
 
-- **Automatic return home on breakdown** — battery critical, thruster failure,
-  or a non-GNSS sensor timeout sends the boat back to the stored home
-  position (`RETURNING_HOME`), then holds safely.
-- **GNSS loss** holds the boat in place (`FAILSAFE`) — it cannot steer home
-  without a fix.
-- **Physical E-stop** stops everything immediately (`SAFE_HOLD`).
-- `summary.csv` `auto_completed` is `True` only when the survey finished
-  (`COMPLETED` and all waypoints reached); an early return-home is flagged
-  `False`, never disguised as success.
+The shipped `config/ground_station.yaml` already uses discovery, so there is no
+address to fill in:
 
-### Outputs
+```yaml
+ground_station:
+  boat_host: "auto"            # learn the boat from its first packet
+  bind_ip:   "0.0.0.0"
+  telemetry_port: 14550
+  command_port:   14551
+  file_port:      14552
+  video_port:     14560
+```
 
-- `output/csv/<mission_id>/waypoints.csv` — planned survey route
-- `output/csv/<mission_id>/telemetry.csv` — 1 Hz state/depth snapshot log
-- `output/csv/<mission_id>/summary.csv` — mission summary (ID, home, waypoints…)
-- `output/reports/<mission_id>.json` — final report (planned vs actual metrics)
-- `missions/planned/<mission_id>.kml` — the generated survey route
-- `logs/usv.log` — structured JSON log (size-rotated)
-- `database/usv.db` — persistent mission/waypoint/depth/report records
+`install_autostart.sh` sets the hostname to `usv-screen`, enables avahi, adds
+the **USV Kiosk** and **USV Wi-Fi Setup** desktop icons, and starts the kiosk at
+every desktop login. From then on, no terminal is needed on the screen Pi.
 
-### Useful flags
+Then test:
 
-| Flag | Meaning |
-|---|---|
-| `--boundary <kml>` | Boundary file (skips the dialog/menu) |
-| `--simulate` / `--no-simulate` | Simulated HAL (default) / real Raspberry Pi drivers |
-| `--headless` | No GUI (text status + numbered KML menu) |
-| `--line-spacing <m>` | Override survey line spacing |
-| `--max-steps <n>` | Cap control-loop iterations (default 60000) |
-| `--dt <s>` | Control-loop timestep (default 0.1) |
-| `--kml-dir <dir>` | Directory for the KML dialog/menu (default `missions/input`) |
-| `--out-dir <dir>` | Output root for CSV/JSON (default `output`) |
-| `--hardware-test` | Per-subsystem PASS/FAIL readback table instead of a mission |
-| `--config <yaml>` | Base config file (default `config/default.yaml`) |
+```bash
+cd /home/pi/usv/screen_pi
+python main.py --dry-run
+python main.py --headless --duration 30
+```
 
-> Simulation note: the sim is deterministic (same config ⇒ identical
-> statistics). The simulated boat cruises ~2 m/s; if a run ends in `RUNNING`
-> rather than `COMPLETED`, raise `--max-steps` or widen `--line-spacing`.
+### 4.4 Match the radio settings
 
-## Running on real hardware (Raspberry Pi)
+The boat's `config/link.yaml` and the screen's
+`config/ground_station.yaml` **must use the same ports**. The defaults are:
 
-The stack ships complete real drivers in `src/usv/hal/real/` and a real-mode
-startup path (`--no-simulate`). Physical bring-up still requires on-boat
-verification of every parameter — nothing here substitutes for bench/HIL/water
-tests (`docs/HARDWARE_READINESS.md`).
+| Direction | Transport | Port |
+|-----------|-----------|------|
+| Telemetry + events | UDP boat → screen | 14550 |
+| Commands + ACKs | UDP screen → boat | 14551 |
+| KML file transfer | TCP screen ↔ boat | 14552 |
+| Video fragments | UDP boat → screen | 14560 |
 
-1. Transfer the folder to the Pi, then run the one-shot bring-up script:
-   ```bash
-   sudo bash scripts/setup_pi.sh    # UART + I2C, apt deps, pigpiod, groups
-   sudo reboot
-   ```
-2. Verify devices before trusting config:
-   ```bash
-   ls -l /dev/ttyAMA0               # GNSS UART
-   i2cdetect -y 1                   # expect the battery-monitor address (default 0x40)
-   ```
-3. Readback-only self-test (never a commanded thrust):
-   ```bash
-   python3 main.py --no-simulate --hardware-test
-   ```
-   Exit non-zero if any subsystem is unhealthy; investigate before proceeding.
-4. Bench-validate the ESC control scheme, neutral/endpoints, and motor
-   directions (props OFF) as mandated by `docs/HARDWARE_SETUP.md`.
-5. Run a real mission (use the on-screen KML dialog, or pass `--boundary`):
-   ```bash
-   python3 main.py --no-simulate --boundary missions/input/survey.kml --line-spacing 5
-   ```
+Addressing is automatic:
 
-Every unknown physical parameter is recorded (never invented) in
-`docs/HARDWARE_ASSUMPTIONS.md` and marked `TODO(HARDWARE_VALIDATION)` in code.
-No test or documentation claims HIL/bench/water validation — that is the
-remaining on-boat work.
+| Device | Reachable as |
+|--------|--------------|
+| Screen Pi | `usv-screen.local` |
+| Boat Pi | `usv-boat.local` |
 
-## Troubleshooting
+Both configs use `auto`, so each end learns the other's DHCP address from the
+first valid packet. No static IP, router reservation or YAML edit is required.
+A literal IPv4 address or a `.local` hostname also works if you prefer to pin
+it.
 
-See `docs/TROUBLESHOOTING.md` for the full table. Common sim issues:
+For Wi-Fi HaLow, keep the same ports and change only the interface/addresses
+in `boat_pi/config/wifi_halow.yaml` and the `ground_station.yaml`
+`*_halow` fields. See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
 
-| Symptom | Likely cause |
-|---|---|
-| `ModuleNotFoundError: usv` | `PYTHONPATH` missing / package not installed — run from the repo root or `set PYTHONPATH=src` (see Quick start) |
-| Mission ends in `RUNNING`, not `COMPLETED` | `--max-steps` too low for the survey area/spacing |
-| `GISError: No polygon coordinates found` | KML has no `<Polygon><outerBoundaryIs>` — check the boundary file |
-| `MissionValidationError` on load | Boundary has <3 vertices, is degenerate, or erodes to empty under `boundary_margin_m` |
-| `actual_track_length_m` ≫ `planned_track_length_m` | Expected — raw GNSS noise inflates the raw track; metrics are deliberately separate |
+### 4.5 Install auto-start (no terminal)
 
-## Project metadata
+```bash
+# Boat Pi — hostname usv-boat, avahi, and usv-boat.service
+cd /home/pi/usv/boat_pi
+sudo bash scripts/install_service.sh
 
-See `CHANGELOG.md` for history and `docs/REQUIREMENTS_TRACEABILITY.md` for
-requirement→module→test mapping.
+# Screen Pi — hostname usv-screen, avahi, desktop autostart + Wi-Fi shortcut
+cd /home/pi/usv/screen_pi
+sudo bash scripts/install_autostart.sh
+```
+
+Logs:
+
+```bash
+journalctl -u usv-boat -f                  # boat boot service
+tail -f /home/pi/usv/screen_pi/logs/kiosk.log   # kiosk
+```
+
+The boat service runs `scripts/start_boat.sh`; the desktop autostart runs
+`scripts/start_screen.sh`. Both ultimately execute `main.py`.
+
+---
+
+## 5. Operator Workflow
+
+The screen Pi is the sole operator interface. The boat runs in ground-station
+mode (`python main.py --no-simulate --remote`) and owns the mission.
+
+1. **Power on both Pis.** The link comes up automatically. The screen shows
+   `LINK UP`, attitude/position telemetry, battery and video (if fitted).
+2. **Load the survey.** Choose an uploaded KML on the screen, or upload a new
+   boundary KML. The boat validates the polygon and plans the lawnmower track;
+   the screen displays the planned path.
+3. **ARM.** Press and **hold START for 1.5 s**. A visible **3 s countdown**
+   starts. When it reaches zero the boat arms and begins the mission.
+   - Releasing the button **during the 1.5 s hold** cancels the gesture.
+   - Releasing **after the hold has completed** does **not** cancel the
+     countdown; the gesture already happened.
+   - `HOLD`, `ABORT`, `RETURN_HOME`, a link loss, or an active alarm cancels
+     the countdown.
+4. **Monitor.** The screen shows map/track, camera, battery, waypoint
+   progress and link margin/airtime budget.
+5. **Intervene at any time.** Safety commands are never gated by the arm
+   interlock:
+
+| Command | Effect | Resumable? |
+|---------|--------|------------|
+| `PAUSE` | Zero thrust, hold position | Yes, with `RESUME` |
+| `RESUME` | Continue a paused mission | — |
+| `HOLD` | Unconditional stop-in-place | No; requires RTH or ABORT |
+| `RETURN_HOME` | Navigate to the acquired home position | Yes, `PAUSE` cancels |
+| `ABORT` | Zero thrust and terminate the mission | No |
+
+6. **Mission end.** The boat stops thrust, returns/stops according to policy,
+   and writes its telemetry, summary and JSON report. The screen can then
+   download the products.
+
+---
+
+## 6. Safety Architecture
+
+### 6.1 Vehicle state machine (boat)
+
+```text
+INIT -> SELF_TEST -> READY -> MISSION_LOADED -> MISSION_VALIDATED
+     -> HOME_ACQUIRING -> ARMED -> RUNNING
+                                  |  ^
+                                  v  |
+                               PAUSED / DEGRADED
+                                  |
+                                  v
+                    FAILSAFE -> SAFE_HOLD -> RECOVERED
+                                  |
+                                  +------> RETURNING_HOME
+                                  |
+                                  +------> ABORTED -> SHUTDOWN
+```
+
+The executor also reports `COMPLETED` when the last waypoint is reached.
+`SAFE_HOLD` is a zero-thrust stop; `RETURNING_HOME` is used only when the fault
+still leaves navigation possible.
+
+### 6.2 Fault responses
+
+| Trigger | Response |
+|---------|----------|
+| GNSS data stale / fix lost | Failsafe stop (`SAFE_HOLD`), because steering without a fix is unsafe |
+| Battery warning (`≤21.0 V`) | Warning / degraded |
+| Battery critical (`≤19.5 V`) | `RETURN_HOME` when a home fix exists, otherwise `SAFE_HOLD` |
+| Thruster fault | `RETURN_HOME` when navigation is possible |
+| Radio link lost | Configured `loss_action`: `safe_hold` (default), `return_home`, or `continue` |
+| CPU over-temperature / low storage | Health warning → safe hold |
+| Mission timeout | Configured mission limit → stop/return |
+
+The boat never keeps applying the last motor command when the link drops. It
+also refuses to arm when `require_link_before_arm: true` and the ground station
+has never been seen.
+
+Detailed rationale and review checklist:
+[`docs/SAFETY.md`](docs/SAFETY.md).
+
+---
+
+## 7. Configuration
+
+All boat configuration is YAML under `boat_pi/config/`. `hardware.yaml` is
+layered over `default.yaml`; enabling `wifi_halow.yaml` overrides the matching
+`link`, `video` and `wifi_halow` sections.
+
+| File | Purpose |
+|------|---------|
+| `default.yaml` | Base schema, GNSS, control, mission, safety, link, video |
+| `hardware.yaml` | Measured ESC pins/pulses, serial ports, I²C, compass |
+| `link.yaml` | Ground-station address, ports, heartbeat/loss policy, arm gate |
+| `wifi_halow.yaml` | Optional HaLow interface, SSID, channel, reduced video rate |
+| `dgps.yaml` | Optional DGPS/RTK port and correction-quality limits |
+| `navigation.yaml` | PID gains, speed, line spacing, waypoint tolerances |
+| `mission.yaml` | Mission geometry defaults |
+| `safety.yaml` | Watchdog, sensor and battery thresholds |
+| `battery.yaml` | INA226 scaling and thresholds |
+| `camera.yaml` | Resolution, FPS, preview/recording |
+| `logging.yaml` / `telemetry.yaml` | Structured logging and local telemetry |
+
+Screen configuration:
+
+| File | Purpose |
+|------|---------|
+| `screen.yaml` | Display, GPIO buttons, arm hold/countdown, link budget, health, watchdog |
+| `ground_station.yaml` | Boat address, ports, ACK policy, video, recording |
+
+Physical buttons are configured in `screen.yaml` as BCM GPIO numbers, e.g.:
+
+```yaml
+screen:
+  gpio_buttons: "ABORT=27,HOLD=22,RETURN_HOME=23,PAUSE=24,START=25"
+```
+
+---
+
+## 8. Testing and Static Analysis
+
+Run each suite from its own package directory.
+
+```bash
+# Boat
+cd boat_pi
+python -m pytest -q
+python -m mypy src/usv
+
+# Screen
+cd ../screen_pi
+python -m pytest -q
+python -m mypy
+
+# Shared lint (from repository root)
+cd ..
+ruff check boat_pi screen_pi
+
+# Protocol parity: the two protocol.py copies must be byte-identical
+python screen_pi/sync_protocol.py --check
+```
+
+Test strategy, simulation modes and the HIL boundary are described in
+[`docs/TESTING.md`](docs/TESTING.md).
+
+---
+
+## 9. Data Products
+
+Written by the boat under `boat_pi/output/`:
+
+| File | Description |
+|------|-------------|
+| `output/csv/<mission_id>/telemetry.csv` | 1 Hz position, heading, battery |
+| `output/csv/<mission_id>/waypoints.csv` | Planned survey waypoints |
+| `output/csv/<mission_id>/summary.csv` | Mission totals, home, battery, completion |
+| `output/reports/<mission_id>.json` | Full mission report and fault history |
+| `missions/planned/<mission_id>.kml` | Planned track for review |
+| `missions/inbound/<plan>.kml` | Boundary KML uploaded by the screen |
+| `logs/usv.log` | Structured operation log |
+| `output/video/` | Recorded camera stream (when enabled) |
+
+The screen records its own telemetry CSV/event log under `screen_pi/output/`
+and `screen_pi/logs/`.
+
+---
+
+## 10. Wi-Fi HaLow (up to ~1 km)
+
+The application protocol is unchanged; only the physical interface and link
+budget change.
+
+1. Fit a HaLow module (e.g. Morse Micro MM6108 or Newracom NRC7292) on each Pi.
+2. Put both interfaces on the same HaLow network with static addresses.
+3. Set `wifi_halow.enabled: true` and match `interface`, `ssid`, `psk`,
+   channel and addresses on both Pis.
+4. Reduce video load for HaLow: 3 fps, 320 px wide, quality ≈40, telemetry
+   2 Hz, link-loss timeout ≈10 s.
+5. Verify with `iw dev` / `iw phy`; the screen link budget must report `OK`
+   before arming at distance.
+
+The shipped `wifi_halow.yaml` already contains conservative HaLow values.
+See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) and
+[`docs/RANGE_TEST.md`](docs/RANGE_TEST.md).
+
+---
+
+## 11. Troubleshooting
+
+| Symptom | First checks |
+|---------|--------------|
+| No GNSS fix | Antenna sky view, UART wiring, baud rate, `min_fix_quality` |
+| DGPS never used | `dgps.enabled`, correction port, fix quality ≥2 |
+| Thrusters do not arm | Arm gate/link, pre-arm checks, ESC neutral at power-on |
+| Link stays DOWN | Matching ports, IPs, firewall, radio association, `ping` |
+| Windows console cannot reconnect | Fixed: transient `WSAECONNRESET` no longer kills the RX loop |
+| Video not shown | Camera fitted/enabled, `video_port`, Pillow on screen Pi |
+| Mission will not load | KML is a closed WGS84 polygon with no self-intersection |
+| Battery reads 0 V | `i2cdetect -y 1`, I²C address, shunt resistance |
+| ARM countdown cancels | HOLD/ABORT/RTH pressed, link lost, or an active alarm is blocking |
+
+More detail: [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md).
+
+---
+
+## 12. Engineering Principles
+
+- **SOLID / HAL:** hardware is defined by runtime-checkable protocols; real and
+  simulated drivers implement the same contracts. The executor receives its
+  dependencies by constructor injection.
+- **Dataclasses + type hints** across models, configuration and interfaces.
+- **Exception hierarchy:** `USVError` → `HardwareFaultError`,
+  `MissionValidationError`, `ConfigError`, `GISError`, …
+- **Structured JSON logging** with rotation, tagged by subsystem.
+- **Deterministic simulation** and fault-injection tests for the safety paths.
+- **Static analysis:** `ruff`, `black` and `mypy`; the shared wire protocol is
+  byte-compared between packages.
+
+---
+
+## 13. Documentation
+
+| Document | Contents |
+|----------|----------|
+| [`docs/README.md`](docs/README.md) | Documentation index and quick links |
+| [`docs/HARDWARE_SETUP.md`](docs/HARDWARE_SETUP.md) | Wiring, ESC calibration, sensor bring-up, bench checklist |
+| [`docs/SAFETY.md`](docs/SAFETY.md) | State machine, arm interlock, failsafes, review checklist |
+| [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Step-by-step Pi deployment, networking, HaLow, systemd |
+| [`docs/OPERATIONS.md`](docs/OPERATIONS.md) | Layman operating procedure and emergency actions |
+| [`docs/TESTING.md`](docs/TESTING.md) | Test suites, simulation, static analysis, HIL boundary |
+| [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) | Symptom → cause → fix table |
+| [`docs/RANGE_TEST.md`](docs/RANGE_TEST.md) | Link budget and progressive range-test procedure |
+
+---
+
+## 14. License
+
+Proprietary — for authorized use only.
