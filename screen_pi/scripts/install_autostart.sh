@@ -49,6 +49,27 @@ apt-get install -y --no-install-recommends avahi-daemon avahi-utils network-mana
 systemctl enable --now avahi-daemon >/dev/null 2>&1 || warn "could not enable avahi"
 systemctl enable --now NetworkManager >/dev/null 2>&1 || warn "could not enable NetworkManager"
 
+# --------------------------------------------------------------- auto-login #
+# The kiosk is an XDG autostart entry, so it only starts once a desktop session
+# exists. Without auto-login the Pi stops at the login prompt and the operator
+# has to attach a keyboard just to reach the console. Desktop auto-login is the
+# missing half of "start it without a terminal".
+if command -v raspi-config >/dev/null 2>&1; then
+  log "enabling desktop auto-login (raspi-config B4)"
+  raspi-config nonint do_boot_behaviour B4 \
+    || warn "could not enable desktop auto-login; set it in raspi-config"
+else
+  warn "raspi-config not found; enable desktop auto-login manually"
+fi
+
+# --------------------------------------------------------------- runtime dir #
+# config/screen.yaml uses absolute paths for the health check and reserves
+# video/event-log directories. Create them as the desktop user so the kiosk can
+# write there without root.
+log "creating /var/lib/usv-screen and /var/log/usv-screen"
+install -d -o "${TARGET_USER}" -g "$(id -gn "${TARGET_USER}")" \
+  /var/lib/usv-screen /var/lib/usv-screen/video /var/log/usv-screen || true
+
 # --------------------------------------------------------------- autostart #
 AUTOSTART_DIR="${TARGET_HOME}/.config/autostart"
 APPLICATIONS_DIR="${TARGET_HOME}/.local/share/applications"
@@ -104,6 +125,13 @@ chown -R "${TARGET_USER}:$(id -gn "${TARGET_USER}")" \
 # Desktop environments refuse to launch shortcuts that are not executable.
 chmod +x "${DESKTOP_DIR}/usv-wifi-setup.desktop" \
          "${DESKTOP_DIR}/usv-kiosk.desktop" || true
+# GNOME/Thunar additionally require the "trusted" flag before a double-click
+# launches the program instead of opening the file in an editor. Best-effort:
+# gio needs the user's session bus, which is not present during an SSH install.
+for icon in "${DESKTOP_DIR}/usv-kiosk.desktop" "${DESKTOP_DIR}/usv-wifi-setup.desktop"; do
+  sudo -u "${TARGET_USER}" gio set "${icon}" metadata::trusted true 2>/dev/null \
+    || warn "could not mark ${icon##*/} trusted; right-click → Allow Launching"
+done
 
 # ---------------------------------------------------------------- service #
 if systemctl list-unit-files 2>/dev/null | grep -q '^usv-screen\.service'; then
@@ -115,14 +143,17 @@ cat <<NEXT
 
 $(printf '\033[32mScreen Pi autostart installed.\033[0m')
 
-  The kiosk starts automatically at the next desktop login. There is also a
-  "USV Kiosk" icon on the desktop to start it by hand, without a terminal.
-  To start it now, log out and back in, or double-click that icon.
+  The kiosk starts automatically after the next reboot. Desktop auto-login
+  was enabled, so no keyboard or terminal is needed to reach the console.
+  There is also a "USV Kiosk" icon on the desktop to start it by hand.
 
   To join Wi-Fi without a terminal, open "USV Wi-Fi Setup" on the desktop,
   or run:
       python3 ${PROJECT_ROOT}/scripts/wifi_setup.py
 
   This Pi is reachable as usv-screen.local on the same network.
+
+  Reboot now to apply auto-login and the hostname:
+      sudo reboot
 
 NEXT

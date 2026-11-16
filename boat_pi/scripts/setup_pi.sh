@@ -38,12 +38,19 @@ apt-get install -y \
   python3-pyproj \
   python3-shapely \
   python3-serial \
-  python3-smbus \
   python3-lgpio \
   python3-picamera2 \
   python3-pil \
   python3-pil.imagetk \
-  python3-tk
+  python3-tk \
+  i2c-tools
+
+# smbus2 is what usv.hal.ports imports. Bookworm packages it separately from
+# python3-smbus; if the apt name is unavailable, the pip install in
+# requirements.txt provides it. Do not let a missing optional package abort
+# the whole bring-up.
+apt-get install -y python3-smbus2 \
+  || echo "==> python3-smbus2 not available via apt; pip will install smbus2"
 
 echo "==> Granting gpio, i2c, spi, camera (video) and serial (dialout) access to $USER"
 usermod -a -G gpio,i2c,spi,video,dialout "$USER" || true

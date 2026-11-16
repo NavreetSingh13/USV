@@ -198,8 +198,15 @@ command when the link drops.
 
 Manual control is an explicit, bounded mode, not a hidden override:
 
-- The console must send `MANUAL` first. The boat stops the mission, waits for
-  the mission thread to release the thrusters, then starts its manual loop.
+- The console must send `MANUAL` first. If a mission is running, the boat
+  issues `SAFE_HOLD`, waits for the mission thread to release the thrusters,
+  then starts its manual loop. `SAFE_HOLD` is terminal: `RESUME` cannot
+  continue that mission, and a later `START` builds a fresh executor and runs
+  from waypoint 0. Manual takeover therefore **terminates** the survey rather
+  than pausing it.
+- While manual control is active the mission executor is not running, so its
+  automatic battery and GNSS safety rules are not evaluated. The link watchdog
+  (`loss_action`) and the manual setpoint timeout still apply.
 - `MANUAL_CONTROL` carries only `throttle_pct` / `steering_pct` in
   `[-100, +100]`. Both Pis clamp to `manual_max_throttle_pct` and
   `manual_max_steering_pct`; the boat ramps toward the request at

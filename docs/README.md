@@ -10,7 +10,7 @@ system overview; the documents below add engineering detail.
 |----------|---------------------------|
 | [`HARDWARE_SETUP.md`](HARDWARE_SETUP.md) | Wire the boat, calibrate ESCs, verify sensors, or run bench checks |
 | [`SAFETY.md`](SAFETY.md) | Understand the state machine, arm interlock, failsafes and safety invariants |
-| [`DEPLOYMENT.md`](DEPLOYMENT.md) | Copy the software to either Pi, set IPs, configure HaLow, install services |
+| [`DEPLOYMENT.md`](DEPLOYMENT.md) | Copy the software to either Pi, choose addressing (auto-discovery or fixed), configure HaLow, install services |
 | [`OPERATIONS.md`](OPERATIONS.md) | Run a survey from power-on to data download, including emergencies |
 | [`TESTING.md`](TESTING.md) | Run the automated suites, simulation, lint/type checks, or plan HIL testing |
 | [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) | Diagnose a symptom quickly |

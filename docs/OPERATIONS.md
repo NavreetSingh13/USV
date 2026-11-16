@@ -40,7 +40,7 @@ python scripts/load_mission.py missions/input/survey.kml --line-spacing 5
 3. Power the boat Pi and wait for it to boot. The boat service
    (`install_service.sh`) starts `--remote --headless` automatically.
 4. Power on the screen Pi and wait for the kiosk. The desktop autostart
-   (`install_autostart.sh`) opens it at login.
+   (`install_autostart.sh`, with desktop auto-login) opens it by itself.
 5. Confirm the screen shows `LINK UP` and moving telemetry (GNSS, battery,
    heading). If the link is down, see [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md).
 
@@ -145,15 +145,26 @@ highest priority and uses the most aggressive retry policy.
 
 The manual bar sits above the six mission buttons:
 
-1. Press **TAKE MANUAL**. The boat stops the mission and enters manual mode.
+1. Press **TAKE MANUAL**. The boat enters manual mode.
 2. Use **THR −/+** and **STEER ◀/▶** to change the setpoint. **STOP** zeroes it.
 3. Press **RELEASE (AUTO)** to hand control back to the autonomous stack.
+
+> **TAKE MANUAL ends an active mission.** The boat issues `SAFE_HOLD`, waits
+> for the mission thread to stop, then starts the manual loop. `SAFE_HOLD` is
+> terminal, so **RESUME cannot continue that mission**. To survey again after
+> manual control, press **START**; the boat builds a fresh plan executor and
+> runs from waypoint 0. Plan to re-fly the whole area, not just the remainder.
 
 Manual control is bounded and self-stopping: the console sends the newest
 setpoint at `manual_send_hz`, and if that stream stops for
 `manual_command_timeout_s` the boat stops on its own. Any `PAUSE`, `HOLD`,
 `RETURN_HOME` or `ABORT` also leaves manual mode. If the boat reports
 `MANUAL CONTROL TIMED OUT`, press **TAKE MANUAL** again.
+
+While manual control is active the mission executor is not running, so its
+automatic battery/GNSS safety rules are **not** being evaluated. The link
+watchdog and the manual setpoint timeout still are; keep the boat in sight and
+keep the drive-power cut within reach.
 
 ---
 
@@ -181,7 +192,9 @@ Ctrl+C
 # Boat service
 sudo systemctl stop usv-boat
 
-# Screen kiosk: close the window, or stop the optional systemd unit
+# Screen kiosk: close the window (or log out of the desktop session).
+# It is launched by the desktop autostart, not by usv-screen.service.
+# If you deliberately installed the optional systemd unit instead:
 sudo systemctl stop usv-screen
 ```
 

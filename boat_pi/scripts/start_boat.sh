@@ -42,7 +42,7 @@ UI_MODE="gui"
 HEADLESS=""
 HARDWARE_TEST=""
 REMOTE=""
-TOLENT_FLAG=""
+TOLERANT_FLAG=""
 BOUNDARY=""
 # Store the complete flag, not just its value. The defaults are appended to the
 # command line unconditionally, so a bare "config/default.yaml" would be parsed

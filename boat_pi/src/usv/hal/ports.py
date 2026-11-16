@@ -119,8 +119,8 @@ class Smbus2I2CBus:
             import smbus2  # type: ignore[import-not-found]
         except ImportError as e:
             raise USVError(
-                "smbus2 is not installed — run `pip install -e '.[hardware]'` "
-                "for the real battery monitor"
+                "smbus2 is not installed — run `pip install smbus2` (or "
+                "`sudo apt install python3-smbus2`) for the real battery monitor"
             ) from e
         try:
             self._bus = smbus2.SMBus(bus_number)

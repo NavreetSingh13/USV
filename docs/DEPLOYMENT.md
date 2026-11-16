@@ -99,7 +99,10 @@ pip install -r requirements.txt
 ```
 
 `--system-site-packages` is required so the apt-installed hardware libraries
-(`picamera2`, `lgpio`, `smbus2`) remain importable inside the venv.
+(`picamera2`, `lgpio`) remain importable inside the venv. `smbus2` is normally
+provided by `python3-smbus2`; if your image does not have it, the pip install
+in `requirements.txt` supplies it. Do not pip-upgrade Pillow: apt's
+`python3-pil` + `python3-pil.imagetk` are the matched pair the GUI needs.
 
 ### 4.2 Verify devices
 
@@ -187,9 +190,10 @@ sudo reboot
 ```
 
 `install_autostart.sh` sets the hostname to `usv-screen`, enables avahi and
-NetworkManager, adds the kiosk autostart entry and the **USV Kiosk** /
-**USV Wi-Fi Setup** desktop shortcuts. The kiosk then starts at every desktop
-login, and either shortcut starts the console or the Wi-Fi window by hand.
+NetworkManager, enables **desktop auto-login**, creates the runtime directories,
+and adds the kiosk autostart entry plus the **USV Kiosk** / **USV Wi-Fi Setup**
+desktop shortcuts. After the reboot the kiosk opens by itself with no keyboard
+or terminal, and either shortcut starts the console or the Wi-Fi window by hand.
 
 ### 5.2 Configure the boat address and ports
 
@@ -291,17 +295,16 @@ wifi_halow:
   enabled: true
   interface: "wlan1"
   ssid: "USV-HALOW"
-  psk: "change-this-password"
+  password: "change-this-password"   # the field is `password`, not `psk`
   country_code: "US"
   channel: 1
   bandwidth_mhz: 1
-  boat_ip: "192.168.50.20"
-  screen_ip: "192.168.50.10"
 
 link:
   enabled: true
   # Auto-discovery also works on HaLow; pin the address only if you prefer.
-  ground_host: "192.168.50.10"
+  ground_host: "192.168.50.10"       # screen Pi; or leave `auto`
+  boat_bind_ip: "0.0.0.0"            # this boat; bind all interfaces
   telemetry_rate_hz: 2.0
   link_loss_timeout_s: 10.0
   loss_action: safe_hold
@@ -352,10 +355,11 @@ cd /home/pi/usv/screen_pi
 sudo bash scripts/install_autostart.sh
 ```
 
-This sets the hostname to `usv-screen`, enables avahi, adds the **USV Wi-Fi
-Setup** desktop shortcut, and installs an XDG autostart entry that opens the
-kiosk at desktop login. That is more reliable than a system service because
-`DISPLAY` belongs to the desktop session.
+This sets the hostname to `usv-screen`, enables avahi, enables desktop
+auto-login, creates `/var/lib/usv-screen` and `/var/log/usv-screen`, adds the
+**USV Wi-Fi Setup** desktop shortcut, and installs an XDG autostart entry that
+opens the kiosk when the desktop session starts. That is more reliable than a
+system service because `DISPLAY` belongs to the desktop session.
 
 Optional, for a headless image with no desktop session:
 

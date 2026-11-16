@@ -18,8 +18,9 @@ Modes:
     --duration=N        Run for N seconds then exit (for testing)
     --log-level=L       Log level: DEBUG, INFO, WARNING, ERROR
     --dry-run           Check config and link budget, don't start
-    --boat-ip=IP        Boat Pi IP address (default: 192.168.50.10)
-    --config=FILE       Config file (default: config/ground_station.yaml)
+    --boat-ip=IP        Override the boat address (default: from config, `auto`)
+    --screen-config=F   Kiosk config (default: config/screen.yaml)
+    --ground-config=F   Boat/console config (default: the one screen.yaml names)
 
 Workflow:
   1. Start → Auto-connect to Boat Pi over WiFi/WiFi HaLow

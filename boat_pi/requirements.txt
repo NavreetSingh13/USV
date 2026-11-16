@@ -3,42 +3,47 @@
 # Install into a virtual environment on the Raspberry Pi:
 #   python3 -m venv --system-site-packages venv
 #   source venv/bin/activate
+#   pip install --upgrade pip
 #   pip install -r requirements.txt
 #
-# --system-site-packages is required: picamera2, lgpio and smbus2 are installed
-# by apt and are not importable from a venv that isolates system packages.
+# --system-site-packages is required. The apt packages below provide the
+# hardware bindings and tkinter; a venv that isolates system packages cannot
+# import them. The lower bounds are deliberately met by Raspberry Pi OS
+# Bookworm's apt packages, so pip will not try to rebuild or shadow them.
 #
-# Raspberry Pi OS packages that are easier/better installed with apt:
-#   sudo apt update
+# Raspberry Pi OS packages installed by scripts/setup_pi.sh:
 #   sudo apt install -y python3-pip python3-venv python3-dev
 #   sudo apt install -y python3-yaml python3-pyproj python3-shapely
-#   sudo apt install -y python3-serial python3-smbus python3-lgpio
-#   sudo apt install -y python3-picamera2 python3-pil python3-tk
+#   sudo apt install -y python3-serial python3-smbus2 python3-lgpio
+#   sudo apt install -y python3-picamera2 python3-pil python3-pil.imagetk
+#   sudo apt install -y python3-tk
 #   sudo apt install -y i2c-tools libi2c-dev
 #   sudo apt install -y wpasupplicant wireless-tools iw
 #
-# `scripts/setup_pi.sh` performs the apt step and enables UART/I2C.
+# Do NOT force a pip upgrade of Pillow on the Pi. apt's Pillow and
+# python3-pil.imagetk are a matched pair; a pip wheel may omit ImageTk, which
+# the on-screen GUI imports. The >=9.0 bound below is satisfied by apt.
+#
+# picamera2 is not installable from PyPI in a working form on a Pi; use apt.
 
 # Core runtime
 pyyaml>=6.0                 # config files (usv.config)
-pyproj>=3.5                 # WGS84 <-> UTM projection (usv.gis.coords)
-shapely>=2.0                # survey boundary validation/repair (usv.gis.validation)
-pillow>=10.0                # camera frames and the on-screen GUI (usv.camera, usv.ui)
+pyproj>=3.4                 # WGS84 <-> UTM projection (usv.gis.coords)
+shapely>=1.8                # survey boundary validation/repair (usv.gis.validation)
+pillow>=9.0                 # camera frames and the GUI (see the Pillow note above)
 pyserial>=3.5               # GNSS / telemetry serial ports (usv.hal.ports)
 
 # Raspberry Pi hardware interfaces
 smbus2>=0.4                 # battery monitor over I2C (usv.hal.ports)
 lgpio>=0.2.2                # default ESC/servo PWM backend (usv.hal.ports)
-pigpio>=1.78                # optional PWM backend; needs the pigpiod daemon
 
-# picamera2 supplies the camera stack. Raspberry Pi OS ships a matched build:
-#   sudo apt install python3-picamera2
-# A plain `pip install picamera2` only works where libcamera and its Python
-# bindings are already present, so it is intentionally not listed here.
-#
-# tkinter is part of the OS: sudo apt install python3-tk
+# Optional alternative PWM backend. Needs the pigpiod daemon AND the pigpio
+# Python package; the shipped hardware.yaml uses pwm_backend: lgpio, so this is
+# not required. Install it only if you deliberately switch backends:
+#     pip install pigpio && sudo systemctl enable --now pigpiod
+# pigpio>=1.78
 
-# Development / verification
+# Development / verification (not needed to run the boat)
 pytest>=7.4
 pytest-cov>=4.1
 ruff>=0.5

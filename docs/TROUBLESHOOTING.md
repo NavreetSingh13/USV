@@ -71,7 +71,7 @@ console after the boat is up, and update to the current code.
 | START does nothing | Link down/degraded, stale telemetry, no mission, alarm | Read the block reason on screen |
 | Countdown cancels itself | HOLD/ABORT/RTH, link loss or alarm | Resolve the active alarm/link issue |
 | Kiosk restarts repeatedly | UI watchdog, process crash, display hang | Check `logs/kiosk.log`; investigate the root cause |
-| Kiosk never starts after boot | Desktop autostart entry, `DISPLAY`, session login | Run `sudo bash scripts/install_autostart.sh`; log in to the desktop |
+| Kiosk never starts after boot | Desktop auto-login/autostart entry, `DISPLAY`, session login | Run `sudo bash scripts/install_autostart.sh` (it enables auto-login), then reboot; or start it from the **USV Kiosk** desktop icon |
 | Manual control stops by itself | `manual_command_timeout_s`, console heartbeat, link | Keep the kiosk running; press TAKE MANUAL again after a timeout |
 | Manual buttons do nothing | Boat not in `MANUAL`, link down, boat limits | Press TAKE MANUAL first; check link and event log |
 | Config rejected at startup | Invalid hold/countdown/debounce, missing paired config | Follow the error message; fix the named value/path |

@@ -74,6 +74,13 @@ if id "${TARGET_USER}" >/dev/null 2>&1; then
     "${PROJECT_ROOT}/missions" "${PROJECT_ROOT}/output" "${PROJECT_ROOT}/logs" || true
 fi
 
+# config/screen.yaml points health checks at an absolute storage path and
+# reserves directories for video/event logs. The kiosk must be able to read
+# the path and write the subdirectories as its desktop user.
+log "creating /var/lib/usv-screen and /var/log/usv-screen"
+install -d -o "${TARGET_USER}" -g "$(id -gn "${TARGET_USER}" 2>/dev/null || echo "${TARGET_USER}")" \
+  /var/lib/usv-screen /var/lib/usv-screen/video /var/log/usv-screen || true
+
 # ------------------------------------------------------------------ config #
 if [[ -f "${CONFIG}" ]]; then
   log "keeping your existing ${CONFIG##*/}"

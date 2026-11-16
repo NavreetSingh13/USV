@@ -116,7 +116,8 @@ pip install -r requirements.txt
 ```
 
 The venv is created with `--system-site-packages` so the apt-installed
-hardware libraries (`picamera2`, `lgpio`, `smbus2`) remain importable.
+hardware libraries (`picamera2`, `lgpio`) remain importable. `smbus2` normally
+comes from apt (`python3-smbus2`); the pip install supplies it otherwise.
 
 `setup_pi.sh` installs the runtime libraries through `apt` to avoid
 PEP 668/venv conflicts on Raspberry Pi OS, and adds the user to

@@ -258,8 +258,9 @@ sudo reboot
 
 `setup_pi.sh` installs the display, GPIO and networking packages and validates
 the config. `install_autostart.sh` sets the hostname to `usv-screen`, enables
-avahi, installs the XDG autostart entry that launches the kiosk at desktop
-login, and adds the **USV Kiosk** and **USV Wi-Fi Setup** desktop shortcuts.
+avahi and desktop auto-login, installs the XDG autostart entry that launches the
+kiosk when the desktop session starts, and adds the **USV Kiosk** and
+**USV Wi-Fi Setup** desktop shortcuts. Reboot after running it.
 
 Optional: on a headless image with no desktop session, the checked-in systemd
 unit is available instead of the desktop autostart:
@@ -545,9 +546,17 @@ highest priority and the most aggressive retry policy.
 ### Attended manual control
 
 The manual bar sits above the six mission buttons. Press **TAKE MANUAL** to send
-`MANUAL`; the boat holds the mission and starts its manual loop. Use the THR
-and STEER `◀`/`▶` buttons to change the setpoint, and **STOP** to zero it.
-Press **RELEASE (AUTO)** to send `AUTO`.
+`MANUAL`; the boat issues `SAFE_HOLD`, waits for the mission thread to stop,
+then starts its manual loop. Use the THR and STEER `◀`/`▶` buttons to change
+the setpoint, and **STOP** to zero it. Press **RELEASE (AUTO)** to send `AUTO`.
+
+> **Manual takeover ends the mission.** `SAFE_HOLD` is terminal, so `RESUME`
+> cannot continue it. Pressing **START** afterwards builds a fresh executor and
+> runs from waypoint 0, so the area must be re-flown from the beginning.
+
+While manual control is active the mission executor is not running, so its
+automatic battery/GNSS safety rules are not evaluated. The link watchdog and
+the manual setpoint timeout still are.
 
 Manual control is deliberately bounded:
 
@@ -739,12 +748,18 @@ ip link
 
 3. Put both interfaces on the same HaLow network with static addresses, for
    example `192.168.50.10` (screen) and `192.168.50.20` (boat).
-4. On the boat, enable the HaLow overlay:
+4. On the boat, enable the HaLow overlay by editing
+   `config/wifi_halow.yaml` and setting `wifi_halow.enabled: true` (and the
+   `link.*` addresses it documents). The loader always layers that file; its
+   link/video tuning is only applied when `enabled: true`. Then start normally:
 
 ```bash
 cd /home/pi/usv/boat_pi
-python main.py --no-simulate --config config/wifi_halow.yaml --remote
+python3 main.py --no-simulate --config config/default.yaml --remote
 ```
+
+Do **not** pass `--config config/wifi_halow.yaml`: that file is an overlay,
+not a complete configuration.
 
 `config/wifi_halow.yaml` already sets:
 
@@ -791,9 +806,8 @@ python screen_pi/sync_protocol.py --check
 
 Current expected results in this repository:
 
-- `boat_pi`: **195 passed**
-- `screen_pi`: **309 passed**
-- `boat_pi` integration: **16 passed**
+- `boat_pi`: **215 passed** (includes the 16 integration tests)
+- `screen_pi`: **358 passed**
 - `ruff`: all checks pass
 - `mypy`: no issues in either package
 - protocol copies: in sync
@@ -819,7 +833,7 @@ thrust, GNSS accuracy, radio range, thermal behaviour or watertightness.
 | Link stays `DOWN` | `ping usv-boat.local`, same SSID, matching ports, firewall | Fix Wi-Fi/firewall; confirm the boat service is running |
 | Link `DEGRADED` | RSSI, distance, interference, video bitrate, `iw dev` | Move closer, reduce video, change channel |
 | Commands time out | UDP 14551 blocked, `boat_host` not learned yet, boat service not running | Wait for the first telemetry packet; check ports/firewall |
-| Kiosk never starts | Desktop autostart entry, `DISPLAY`, session login | Run `sudo bash scripts/install_autostart.sh`; log in to the desktop |
+| Kiosk never starts | Desktop auto-login/autostart entry, `DISPLAY`, session login | Run `sudo bash scripts/install_autostart.sh` (it enables auto-login), then reboot; start it by hand from the **USV Kiosk** desktop icon |
 | Wi-Fi cannot be joined | `nmcli` / NetworkManager, adapter, password | Open **USV Wi-Fi Setup**, or use `raspi-config` |
 | Manual stops by itself | `manual_command_timeout_s`, console heartbeat, link | Keep the kiosk running; press TAKE MANUAL again after a timeout |
 | KML upload fails | TCP 14552 blocked, file > 2 MB, unsafe name, SHA mismatch | Check size/name, firewall, retry |

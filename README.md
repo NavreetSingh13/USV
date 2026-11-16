@@ -463,7 +463,7 @@ budget change.
 
 1. Fit a HaLow module (e.g. Morse Micro MM6108 or Newracom NRC7292) on each Pi.
 2. Put both interfaces on the same HaLow network with static addresses.
-3. Set `wifi_halow.enabled: true` and match `interface`, `ssid`, `psk`,
+3. Set `wifi_halow.enabled: true` and match `interface`, `ssid`, `password`,
    channel and addresses on both Pis.
 4. Reduce video load for HaLow: 3 fps, 320 px wide, quality ≈40, telemetry
    2 Hz, link-loss timeout ≈10 s.

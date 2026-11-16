@@ -44,7 +44,7 @@ reserves headroom for retransmissions.
 
 ## 2. Before the range test
 
-- [ ] Boat and screen on the same radio network with static addresses.
+- [ ] Boat and screen on the same radio network (`boat_host`/`ground_host: auto` is fine).
 - [ ] Boat `config/link.yaml` and screen `config/ground_station.yaml` match.
 - [ ] `python screen_pi/main.py --dry-run` reports a sane budget.
 - [ ] Boat is in `--remote` mode, disarmed, and on a bench or restrained.

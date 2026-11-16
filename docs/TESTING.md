@@ -189,6 +189,9 @@ They provide strong evidence for:
 - Supervisor blocks on down/degraded link, stale telemetry and alarms
 - Transient UDP errors not killing the RX loop
 - Kiosk config validation, health, budget and watchdog behaviour
+- End-to-end attended manual control: screen setpoint → UDP → boat clamp/ramp
+  → mixer → PWM pulses, plus the setpoint timeout fail-stop and the refusal to
+  START/RESUME while manual control is active
 
 ---
 

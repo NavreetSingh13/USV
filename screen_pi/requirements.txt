@@ -3,6 +3,7 @@
 # Install into a virtual environment on the Raspberry Pi:
 #   python3 -m venv --system-site-packages venv
 #   source venv/bin/activate
+#   pip install --upgrade pip
 #   pip install -r requirements.txt
 #
 # --system-site-packages keeps apt-installed libraries (RPi.GPIO, tkinter,
@@ -12,14 +13,26 @@
 #   python3-tk python3-yaml python3-pil python3-pil.imagetk
 #   python3-rpi.gpio iw wireless-tools ethtool avahi-daemon
 #   network-manager (nmcli, used by scripts/wifi_setup.py)
+#
+# Do NOT force a pip upgrade of Pillow on the Pi. The kiosk imports
+# PIL.ImageTk, which apt's python3-pil.imagetk provides; a pip wheel may omit
+# it. The >=9.0 bound below is satisfied by apt, so pip leaves it alone.
+#
+# RPi.GPIO is optional (physical button panel only) and is imported lazily.
+# It does not support the Raspberry Pi 5's RP1 GPIO; use touch buttons there.
 
 # Core runtime
 pyyaml>=6.0                 # config files (gs.config, kiosk.config)
-pillow>=10.0                # decoded video frames and the kiosk widgets (kiosk.ui)
+pillow>=9.0                 # decoded video frames and kiosk widgets (kiosk.ui)
 
-# Physical button panel (optional hardware; imported lazily)
-# On Raspberry Pi OS prefer: sudo apt install python3-rpi.gpio
-RPi.GPIO>=0.7 ; platform_machine == "armv7l" or platform_machine == "aarch64"
+# Physical button panel (optional hardware; imported lazily).
+# Install it with apt, NOT pip:
+#     sudo apt install python3-rpi.gpio
+# It is deliberately not a pip requirement: RPi.GPIO has no working build for
+# the Raspberry Pi 5 (RP1 GPIO), and a failing build would abort the whole
+# `pip install -r requirements.txt`. The kiosk runs fine without it; use the
+# touch buttons, or set gpio_buttons in config/screen.yaml on a Pi 4.
+# RPi.GPIO>=0.7 ; platform_machine == "armv7l" or platform_machine == "aarch64"
 
 # The Wi-Fi setup window uses only the standard library (tkinter + nmcli),
 # so it needs no extra Python package.
