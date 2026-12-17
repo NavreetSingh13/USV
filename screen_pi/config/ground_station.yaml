@@ -8,13 +8,13 @@ config_version: 1
 
 ground_station:
   # ---- addressing ---------------------------------------------------- #
-  # Standard WiFi (default)
-  # "auto" discovers the boat from the first telemetry/pong it sends. A
-  # literal IP or a hostname (usv-boat.local) also works if you want to pin
-  # it. Discovery is what lets the operator connect without knowing the
-  # boat's DHCP lease.
-  boat_host: "auto"
-  bind_ip: "0.0.0.0"
+  # USV hotspot network (Screen Pi creates AP "USV_NETWORK", Boat Pi joins).
+  #   Screen Pi (hotspot/gateway): 192.168.50.10
+  #   Boat Pi  (static client):    192.168.50.20
+  # Pinned to the Boat Pi's real static IP (set by boat_pi/scripts/setup_network.sh
+  # on every boot) for deterministic startup with no discovery dependency.
+  boat_host: "192.168.50.20"
+  bind_ip: "0.0.0.0"            # Listen on all interfaces for boat telemetry/acks
   
   # WiFi HaLow IPs (used when wifi_halow.enabled: true on boat)
   # boat_host_halow: "192.168.50.20"

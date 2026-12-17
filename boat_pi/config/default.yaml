@@ -16,7 +16,7 @@ schema_version: 5
 # The hardware self-test will SKIP (not fail) DGPS-specific checks.
 gnss:
   port: /dev/ttyAMA0
-  baud: 115200
+  baud: 38400
   timeout_s: 1.0
   max_fix_age_s: 3.0
   min_satellites: 6

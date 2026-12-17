@@ -12,11 +12,14 @@ link:
   enabled: true
 
   # -- addressing ---------------------------------------------------------- #
-  boat_bind_ip: 0.0.0.0            # bind all interfaces; set static IP if preferred
-  # "auto" learns the screen Pi's address from the first packet it sends.
-  # A literal IP or a hostname (usv-screen.local) also works if you want to
-  # pin it. Both Pis can therefore sit on ordinary DHCP Wi-Fi.
-  ground_host: auto
+  # USV hotspot network (Screen Pi creates AP "USV_NETWORK", Boat Pi joins).
+  #   Screen Pi (hotspot/gateway): 192.168.50.10
+  #   Boat Pi  (static client):    192.168.50.20
+  # These are real static IPs assigned by the setup scripts on every boot.
+  boat_bind_ip: "0.0.0.0"          # listen on all interfaces (receives commands on wlan0)
+  # Pinned to the Screen Pi's hotspot IP so telemetry/video/events go directly
+  # to the screen even before any command is received (no discovery dependency).
+  ground_host: "192.168.50.10"
 
   # -- ports (MUST match screen_pi/config/ground_station.yaml) ------------- #
   telemetry_port: 14550

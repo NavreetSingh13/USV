@@ -5,7 +5,7 @@
 #     sudo bash scripts/install_service.sh
 #
 # Installs:
-#   - usv-hotspot.service  (creates USV_NETWORK, static 192.168.77.1)
+#   - usv-hotspot.service  (creates USV_NETWORK, static 192.168.50.10)
 #   - usv-screen.service   (runs kiosk; requires a display session - prefer install_autostart.sh)
 set -euo pipefail
 

@@ -1,0 +1,16 @@
+[Unit]
+Description=USV Boat network (connect to USV_NETWORK)
+Wants=NetworkManager.service
+After=NetworkManager.service
+Before=usv-boat.service
+
+[Service]
+Type=oneshot
+ExecStart=/home/pi/usv/boat_pi/scripts/setup_network.sh
+RemainAfterExit=yes
+# Don't fail boot if hotspot not up yet; NM autoconnect will handle it.
+SuccessExitStatus=0 1 2 3 4 5 6 7 8 9 10
+TimeoutStartSec=60
+
+[Install]
+WantedBy=multi-user.target

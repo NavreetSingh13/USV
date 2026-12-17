@@ -3,8 +3,8 @@ Description=USV Boat Computer (remote/headless)
 # The boat Pi has no display in normal operation: the operator console lives
 # on the other Pi. This unit therefore runs the stack in --remote --headless
 # mode, which starts the link, mission executor and telemetry but no GUI.
-After=network-online.target
-Wants=network-online.target
+After=network-online.target usv-network.service
+Wants=network-online.target usv-network.service
 
 [Service]
 Type=simple

@@ -9,7 +9,7 @@
 #   2. Installs runtime packages (incl. NetworkManager).
 #   3. Grants gpio/i2c/spi/video/dialout groups.
 #   4. Installs + enables usv-network.service so the boat auto-connects to
-#      the Screen Pi hotspot (USV_NETWORK, static 192.168.77.2) on every boot.
+#      the Screen Pi hotspot (USV_NETWORK, static 192.168.50.20) on every boot.
 #
 # After it finishes: reboot.
 set -euo pipefail
