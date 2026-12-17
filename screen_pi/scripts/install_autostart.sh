@@ -49,6 +49,32 @@ apt-get install -y --no-install-recommends avahi-daemon avahi-utils network-mana
 systemctl enable --now avahi-daemon >/dev/null 2>&1 || warn "could not enable avahi"
 systemctl enable --now NetworkManager >/dev/null 2>&1 || warn "could not enable NetworkManager"
 
+# --------------------------------------------------------------- hotspot #
+log "installing usv-hotspot.service (SSID=USV_NETWORK, IP=192.168.50.10)"
+chmod +x "${PROJECT_ROOT}/scripts/setup_hotspot.sh" \
+         "${PROJECT_ROOT}/scripts/start_screen.sh" \
+         "${PROJECT_ROOT}/scripts/wifi_setup.py" \
+         "${PROJECT_ROOT}/scripts/install_service.sh" || true
+cat > /etc/systemd/system/usv-hotspot.service <<EOF
+[Unit]
+Description=USV Screen hotspot (USV_NETWORK)
+Wants=NetworkManager.service
+After=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=${PROJECT_ROOT}/scripts/setup_hotspot.sh
+RemainAfterExit=yes
+TimeoutStartSec=60
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable usv-hotspot.service >/dev/null 2>&1 || true
+# Start now (best-effort; also runs on every boot).
+systemctl start usv-hotspot.service || warn "hotspot did not start now (will start on boot)"
+
 # --------------------------------------------------------------- auto-login #
 # The kiosk is an XDG autostart entry, so it only starts once a desktop session
 # exists. Without auto-login the Pi stops at the login prompt and the operator
@@ -118,7 +144,9 @@ EOF
 cp "${APPLICATIONS_DIR}/usv-kiosk.desktop" "${DESKTOP_DIR}/usv-kiosk.desktop"
 
 chmod +x "${PROJECT_ROOT}/scripts/start_screen.sh" \
-         "${PROJECT_ROOT}/scripts/wifi_setup.py" || true
+         "${PROJECT_ROOT}/scripts/wifi_setup.py" \
+         "${PROJECT_ROOT}/scripts/setup_hotspot.sh" \
+         "${PROJECT_ROOT}/scripts/install_service.sh" || true
 chown -R "${TARGET_USER}:$(id -gn "${TARGET_USER}")" \
   "${AUTOSTART_DIR}" "${APPLICATIONS_DIR}" \
   "${DESKTOP_DIR}/usv-wifi-setup.desktop" "${DESKTOP_DIR}/usv-kiosk.desktop" || true

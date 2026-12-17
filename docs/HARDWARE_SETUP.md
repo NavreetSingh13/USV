@@ -54,6 +54,19 @@ thrusters:
 | Minimum satellites | 6 |
 | Maximum HDOP | 2.5 |
 
+**Wiring (Boat Pi UART):**
+
+| GPS wire | Raspberry Pi |
+|----------|--------------|
+| VCC | Pin 2 (5V) |
+| RX | Pin 8 (GPIO14/TXD) |
+| TX | Pin 10 (GPIO15/RXD) |
+| GND | Pin 6 (GND) |
+
+On startup, `boat_pi/main.py` logs the configured GPS port/baud, wiring note,
+and whether a qualified fix or NMEA stream is present. Autonomous arming still
+waits for an accurate home fix via `acquire_home()`.
+
 DGPS/RTK corrections are optional and configured in `config/dgps.yaml`:
 
 ```yaml

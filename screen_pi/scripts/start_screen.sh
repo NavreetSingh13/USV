@@ -122,6 +122,14 @@ if [ -n "$BOAT_IP" ]; then
     echo "Overriding boat IP to: ${BOAT_IP#--boat-ip=}"
 fi
 
+# Ensure the USV hotspot is configured (idempotent). This keeps the screen IP
+# stable (192.168.50.10) and the SSID as USV_NETWORK on every boot.
+# (The usv-hotspot.service also does this at boot; this is a safe fallback.)
+if command -v nmcli >/dev/null 2>&1 && [ -x "${SCREEN_PI_DIR}/scripts/setup_hotspot.sh" ]; then
+    echo "Ensuring USV hotspot (USV_NETWORK, 192.168.50.10)..."
+    bash "${SCREEN_PI_DIR}/scripts/setup_hotspot.sh" || echo "Warning: hotspot setup failed (continuing; check NetworkManager)"
+fi
+
 echo "Starting Screen Pi kiosk..."
 echo "Headless:    ${HEADLESS:-false}"
 echo "GPIO:        ${USE_GPIO:-false}"

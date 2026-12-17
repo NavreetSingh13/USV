@@ -223,7 +223,8 @@ Edit `config/screen.yaml`:
 - `gpio_buttons` if physical buttons are fitted
 - `arm_hold_ms: 1500`, `arm_countdown_s: 3`
 - `link_budget_kbps` for your radio
-- display/fullscreen and health thresholds
+- display: `fullscreen: false` by default (windowed with taskbar for Wi-Fi/setup access); set `true` for dedicated kiosk
+- health thresholds and watchdog settings
 
 ### 5.4 Validate and test
 
@@ -258,8 +259,9 @@ The shipped configs use `ground_host: auto` / `boat_host: "auto"`, so each end
 learns the other's DHCP address from the first valid packet. Ensure the router
 or firewall does not block UDP 14550/14551/14560 or TCP 14552 between hosts.
 
-To join Wi-Fi without a terminal, open **USV Wi-Fi Setup** on the desktop (or
-run `python3 scripts/wifi_setup.py`). It uses NetworkManager and shows the
+To join Wi-Fi without a terminal, tap **WI-FI SETUP** in the kiosk mission bar,
+open **USV Wi-Fi Setup** on the desktop, or run
+`python3 scripts/wifi_setup.py`. It uses NetworkManager and shows the
 addresses and mDNS name once connected.
 
 ### 6.2 Static addressing (optional)

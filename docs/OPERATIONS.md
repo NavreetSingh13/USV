@@ -24,11 +24,12 @@ On the boat, boundaries live in `boat_pi/missions/input/`. When using the
 screen, upload the KML from the operator interface; the boat stores it in
 `boat_pi/missions/inbound/`.
 
-Validate a boundary in advance without moving the boat:
+Validate a boundary in advance without moving the boat (default spacing is
+12 m in the kiosk; use `--line-spacing` to match):
 
 ```bash
 cd boat_pi
-python scripts/load_mission.py missions/input/survey.kml --line-spacing 5
+python scripts/load_mission.py missions/input/survey.kml --line-spacing 12
 ```
 
 ---
@@ -38,16 +39,20 @@ python scripts/load_mission.py missions/input/survey.kml --line-spacing 5
 1. Place the boat in the water or on the bench, restrained.
 2. Confirm the area is clear and the drive-power cut is accessible.
 3. Power the boat Pi and wait for it to boot. The boat service
-   (`install_service.sh`) starts `--remote --headless` automatically.
+   (`install_service.sh`) starts `--remote --headless` automatically. On startup
+   the boat logs GPS port/baud, wiring, and fix/stream status.
 4. Power on the screen Pi and wait for the kiosk. The desktop autostart
-   (`install_autostart.sh`, with desktop auto-login) opens it by itself.
-5. Confirm the screen shows `LINK UP` and moving telemetry (GNSS, battery,
-   heading). If the link is down, see [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md).
+   (`install_autostart.sh`, with desktop auto-login) opens it windowed with the
+   taskbar visible.
+5. **Step 0 (screen Wi-Fi):** tap **WI-FI SETUP** in the kiosk mission bar (or
+   open **USV Wi-Fi Setup** on the desktop) and join the same network as the
+   Boat Pi. Auto-discovery finds the boat; no IP entry or terminal is required.
+6. Confirm the screen shows `LINK UP` and moving telemetry (GPS fix/sats/HDOP,
+   battery, heading, home location). If the link is down, see
+   [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md).
 
-Neither Pi needs a monitor or a terminal. If they are on a new network, open
-**USV Wi-Fi Setup** on the screen Pi and pick the SSID; the Pis find each other
-by mDNS (`usv-boat.local` / `usv-screen.local`) or by the first packet either
-one sends (`boat_host: auto`, `ground_host: auto`).
+Neither Pi needs a monitor or a terminal after setup. The Pis also resolve as
+`usv-boat.local` / `usv-screen.local` and use `auto` peer discovery.
 
 Manual start, only for bench work:
 
@@ -60,15 +65,18 @@ cd /home/pi/usv/screen_pi && python main.py
 
 ## 3. Load the mission
 
-1. On the screen, choose **Load Mission**.
-2. Select an uploaded KML or upload a new boundary.
+1. Choose the **Spacing (m)** dropdown (default 12 m) in the mission bar.
+2. Tap **UPLOAD KML** to upload a boundary; after upload is verified the screen
+   automatically loads the mission with the selected spacing (waypoints created
+   immediately). Or tap **LOAD MISSION** to re-plan an already uploaded boundary
+   using the current spacing.
 3. Wait for the boat to validate the polygon and return the lawnmower plan.
-4. Review the map:
-   - planned track and waypoint count
-   - line spacing (default 5 m)
-   - distance and estimated duration
+4. Review the map and status bar:
+   - planned track and waypoint count (**WPs created**, **WP reached**)
+   - line spacing shown in the status
+   - GPS fix and **Home location** are valid
    - no waypoint outside the intended area
-5. If the plan is wrong, fix the KML and reload. Do not arm.
+5. If the plan is wrong, change spacing or fix the KML and upload/load again. Do not arm.
 
 ---
 

@@ -88,12 +88,12 @@ class ScreenConfig:
     """
 
     # -- display ----------------------------------------------------------- #
-    fullscreen: bool = True
+    fullscreen: bool = False
     """Run the console undecorated and full-screen.
 
-    A kiosk with a title bar and a cursor is a kiosk the operator can drag
-    off-screen mid-survey. The console is the *only* view of a boat that may
-    be 1 km away, so it must not be dismissible.
+    Default is windowed so the operator can access the taskbar on startup
+    (for Wi-Fi/network setup and desktop access). Set true for a dedicated
+    kiosk deployment once the station is configured.
     """
 
     cursor_hide_ms: int = 3000

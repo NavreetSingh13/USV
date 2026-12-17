@@ -3,11 +3,15 @@
 #
 # Run from the screen_pi folder:
 #     sudo bash scripts/setup_pi.sh
-#     sudo bash scripts/setup_pi.sh --static-ip 192.168.50.10
+#
+# What it does:
+#   - Installs system packages (NetworkManager, avahi, python deps)
+#   - Creates the USV hotspot (SSID USV_NETWORK, Screen IP 192.168.50.10)
+#   - Installs + enables usv-hotspot.service so hotspot comes up on every boot
+#   - Creates working dirs and validates config
 #
 # Safe to re-run. It never overwrites an existing
-# config/ground_station.yaml: the addressing is the part you had to think
-# about, and a setup script must not quietly undo that thinking.
+# config/ground_station.yaml.
 
 set -euo pipefail
 
@@ -16,6 +20,8 @@ PROJECT_ROOT="$(dirname "$HERE")"
 CONFIG="${PROJECT_ROOT}/config/ground_station.yaml"
 STATIC_IP=""
 
+# Legacy flag (kept for compatibility): the hotspot script already assigns
+# 192.168.50.10/24 to wlan0. Passing --static-ip is not required.
 if [[ "${1:-}" == "--static-ip" ]]; then
   STATIC_IP="${2:-}"
   if [[ -z "${STATIC_IP}" ]]; then
@@ -88,10 +94,11 @@ else
   cat > "${CONFIG}" <<'YAML'
 config_version: 1
 ground_station:
-  # "auto" learns the boat's address from the first packet it sends, so no
-  # static IP or monitor is needed. Pin a literal IP or usv-boat.local only
-  # if you specifically want to.
-  boat_host: "auto"
+  # USV hotspot network (Screen Pi creates AP "USV_NETWORK", Boat Pi joins).
+  #   Screen Pi (hotspot/gateway): 192.168.50.10
+  #   Boat Pi  (static client):    192.168.50.20
+  # Pinned for deterministic bring-up (no discovery dependency).
+  boat_host: "192.168.50.20"
   bind_ip: "0.0.0.0"
   telemetry_port: 14550
   command_port: 14551
@@ -130,11 +137,37 @@ YAML
   log "wrote a default ${CONFIG##*/}"
 fi
 
-# --------------------------------------------------------------- static IP #
+# --------------------------------------------------------------- hotspot #
+log "configuring USV hotspot (SSID=USV_NETWORK, Screen IP=192.168.50.10)"
+chmod +x "${PROJECT_ROOT}/scripts/setup_hotspot.sh" \
+         "${PROJECT_ROOT}/scripts/start_screen.sh" \
+         "${PROJECT_ROOT}/scripts/wifi_setup.py" \
+         "${PROJECT_ROOT}/scripts/install_service.sh" \
+         "${PROJECT_ROOT}/scripts/install_autostart.sh" || true
+cat > /etc/systemd/system/usv-hotspot.service <<EOF
+[Unit]
+Description=USV Screen hotspot (USV_NETWORK)
+Wants=NetworkManager.service
+After=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=${PROJECT_ROOT}/scripts/setup_hotspot.sh
+RemainAfterExit=yes
+TimeoutStartSec=60
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable usv-hotspot.service >/dev/null 2>&1 || true
+bash "${PROJECT_ROOT}/scripts/setup_hotspot.sh" || warn "hotspot did not start now (will start on boot)"
+
+# Legacy optional static IP override (non-hotspot setups).
 if [[ -n "${STATIC_IP}" ]]; then
   IFACE="$(ip -o route get 192.168.50.20 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -1)"
   [[ -n "${IFACE}" ]] || IFACE="wlan0"
-  log "assigning ${STATIC_IP}/24 to ${IFACE}"
+  log "assigning ${STATIC_IP}/24 to ${IFACE} via systemd-networkd (legacy override)"
   cat > /etc/systemd/network/10-usv-halow.network <<NET
 [Match]
 Name=${IFACE}

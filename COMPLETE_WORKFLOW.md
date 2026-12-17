@@ -64,7 +64,7 @@ protocol.
 | Component | Specification | Connection |
 |-----------|---------------|------------|
 | Raspberry Pi | Pi 4 or Pi 5, 4 GB+ recommended | — |
-| GNSS / DGPS | u-blox F9P-class, RTK capable; DGPS optional | UART `/dev/ttyAMA0` @ 115200 |
+| GNSS / DGPS | u-blox F9P-class, RTK capable; DGPS optional | UART `/dev/ttyAMA0` @ 115200. GPS VCC→Pi pin 2 (5V), RX→Pi pin 8 (TXD), TX→Pi pin 10 (RXD), GND→Pi pin 6 (GND) |
 | Left thruster | T60 860 KV | ESC signal → BCM GPIO 12 (physical pin 32), white wire |
 | Right thruster | T60 860 KV, opposite rotation | ESC signal → BCM GPIO 13 (physical pin 33), black wire |
 | ESCs | 2× 50 A bidirectional | 1000 µs reverse / 1500 µs neutral / 2000 µs forward @ 50 Hz |
@@ -131,10 +131,12 @@ terminal on the Pis.
 
 ### 4.1 Join Wi-Fi from the touchscreen
 
-On the Screen Pi, open **USV Wi-Fi Setup** on the desktop (installed by
-`scripts/install_autostart.sh`) and pick the network. The window lists visible
-SSIDs, asks for the password, and shows the Pi's address and mDNS name when it
-connects.
+On the Screen Pi, use **WI-FI SETUP** in the kiosk mission bar, or open
+**USV Wi-Fi Setup** on the desktop (installed by
+`scripts/install_autostart.sh`). Pick the network, enter the password if needed,
+and connect. The window shows the Pi's address and mDNS name when connected.
+After joining the same network as the Boat Pi, the kiosk auto-discovers the boat
+(no IP entry required).
 
 The Boat Pi normally runs headless, so set its Wi-Fi when writing the card with
 Raspberry Pi Imager. If you installed a desktop on it, copy
@@ -334,7 +336,7 @@ must never be retransmitted.
 ```yaml
 screen:
   ground_config: "../config/ground_station.yaml"
-  fullscreen: true
+  fullscreen: false              # windowed by default so taskbar/Wi-Fi are accessible
   gpio_buttons: ""               # e.g. "ABORT=27,HOLD=22,RETURN_HOME=23,PAUSE=24,START=25"
   arm_hold_ms: 1500
   arm_countdown_s: 3
@@ -438,10 +440,17 @@ The screen should report `LINK UP` and fresh telemetry.
 1. Place the boat in the water or on the bench, restrained.
 2. Confirm the area is clear and the drive-power cut is accessible.
 3. Power the boat Pi and wait for boot. `usv-boat.service` starts the stack in
-   `--remote --headless` mode automatically; no terminal is needed.
+   `--remote --headless` mode automatically; no terminal is needed. On startup
+   the boat logs GPS port/baud, wiring, and whether a fix or NMEA stream is
+   present; autonomous navigation waits for an accurate home fix before arming.
 4. Power on the screen Pi. The kiosk starts automatically at desktop login
-   (installed by `scripts/install_autostart.sh`).
-5. Confirm the screen shows **`LINK UP`** and moving telemetry (GNSS, battery,
+   (installed by `scripts/install_autostart.sh`) in a **windowed** view with the
+   taskbar visible so the operator can access Wi-Fi/network controls.
+5. **Step 0 — connect Screen Pi to Wi-Fi using the screen:** tap **WI-FI SETUP**
+   in the kiosk mission bar (or open the desktop Wi-Fi Setup shortcut), join the
+   same Wi-Fi network as the Boat Pi, then wait for auto-discovery. No IP entry
+   or terminal is required; the screen shows **`LINK UP`** when telemetry arrives.
+6. Confirm the screen shows **`LINK UP`** and moving telemetry (GNSS, battery,
    heading, link margin). The console discovers the boat automatically; if you
    need the address for a laptop, it is `usv-boat.local`.
 
@@ -459,40 +468,56 @@ python3 main.py
 
 ### Phase 2 — Acquire home
 
-The boat averages a stable GNSS fix to establish the home position. Wait for
-the screen to report home acquisition complete. If the fix quality is poor, move
-to open sky; do not arm without a usable fix.
+The boat averages a stable GNSS fix to establish the home position. The screen
+shows real-time GPS status (fix type, satellites, HDOP, lat/lon), home location,
+and home distance once acquired. Wait for the screen to report home acquisition
+complete. If the fix quality is poor or NO FIX is shown, move to open sky; do not
+arm without a usable fix. The GPS wiring is verified at startup (pin 2/5V, 6/GND,
+8/TXD, 10/RXD to `/dev/ttyAMA0` by default).
 
 ### Phase 3 — Telemetry and UI
+
+The screen shows camera feed and parameters above the controls. The mission bar
+includes **WI-FI SETUP**, **UPLOAD KML**, spacing dropdown, **LOAD MISSION**, and
+live status (GPS, Home, WPs created, WP reached). The six mission buttons are
+horizontal at the bottom, left-to-right: **START, PAUSE, RESUME, HOLD,
+RETURN_HOME, ABORT**. Manual/autonomous controls are on the same screen.
 
 Check the panels before loading a mission:
 
 | Panel | What to check |
 |-------|---------------|
 | Link | `UP`, margin acceptable, no growing airtime loss |
-| Boat | State, armed flag, mission progress |
+| Boat | State, armed flag, mission state, GPS fix/sats/HDOP, home location |
+| Mission | Waypoints created, waypoint reached/total, planned track on map |
 | Battery | Voltage above warning; current not abnormal |
 | Camera | Feed live, if fitted |
 | Events | No repeated faults or rejected commands |
 
 ### Phase 4 — Upload the survey boundary
 
-1. On the screen, choose **Load Mission**.
-2. Select an uploaded KML or upload a new boundary.
-3. The KML must be a closed WGS84 polygon, with no self-intersections, under
+1. Select the **Spacing (m)** dropdown in the mission bar (default 12 m).
+2. Tap **UPLOAD KML** and pick a boundary KML. After upload is verified, the
+   screen automatically sends **LOAD MISSION** with the selected spacing so
+   waypoints are created immediately.
+3. You can also tap **LOAD MISSION** to re-plan an already uploaded boundary
+   with the currently selected spacing.
+4. The KML must be a closed WGS84 polygon, with no self-intersections, under
    2 MB, and one survey area per file.
-4. The boat validates the polygon and returns a lawnmower plan.
+5. The boat validates the polygon, generates the lawnmower waypoints at the
+   selected spacing, and returns the plan.
 
 ### Phase 5 — Review the plan
 
 Check:
 
-- planned track and waypoint count
-- line spacing (default 5 m)
-- distance and estimated duration
+- planned track and waypoint count on the map
+- **WPs created** and **WP reached** counters (real-time)
+- selected line spacing
+- GPS fix and home location are valid
 - no waypoint outside the intended area
 
-If the plan is wrong, fix the KML and reload. Do not arm.
+If the plan is wrong, change spacing or fix the KML and upload/load again. Do not arm.
 
 ### Phase 6 — ARM and run
 
@@ -658,7 +683,7 @@ Boat options:
 cd /home/pi/usv/screen_pi
 source venv/bin/activate
 
-# Fullscreen kiosk
+# Kiosk (windowed by default; taskbar visible for Wi-Fi/setup)
 python main.py
 
 # Kiosk with physical buttons

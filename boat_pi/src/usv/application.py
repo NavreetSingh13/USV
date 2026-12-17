@@ -485,6 +485,7 @@ class Application:
             abs(d.latitude) < 1e-9 and abs(d.longitude) < 1e-9
         )
 
+        home = self.home
         payload.update(
             {
                 "schema": TELEMETRY_SCHEMA_VERSION,
@@ -496,6 +497,14 @@ class Application:
                 "waypoint_total": d.total_waypoints,
                 "lat": d.latitude if has_fix else None,
                 "lon": d.longitude if has_fix else None,
+                "fix_type": d.fix_type,
+                "satellites": d.satellites,
+                "hdop": d.hdop,
+                "speed_mps": d.speed_mps,
+                "heading_deg": d.heading_deg,
+                "home_lat": home.latitude if home is not None and home.valid else None,
+                "home_lon": home.longitude if home is not None and home.valid else None,
+                "home_distance_m": d.home_distance_m,
                 "cte_m": executor.cte_m if executor is not None else None,
                 "thruster_left_pct": d.left_thrust_pct,
                 "thruster_right_pct": d.right_thrust_pct,
@@ -613,7 +622,18 @@ class Application:
                 "cannot load a mission while the boat is armed or running; "
                 "ABORT first"
             )
-        mission = self.load_mission_from_kml(path)
+        line_spacing_m: float | None = None
+        raw_spacing = args.get("line_spacing_m")
+        if raw_spacing is not None:
+            try:
+                line_spacing_m = float(raw_spacing)
+            except (TypeError, ValueError):
+                return CommandResult.rejected("LOAD_MISSION line_spacing_m must be a number")
+            if not math.isfinite(line_spacing_m) or not 1.0 <= line_spacing_m <= 200.0:
+                return CommandResult.rejected(
+                    "LOAD_MISSION line_spacing_m must be between 1 and 200 m"
+                )
+        mission = self.load_mission_from_kml(path, line_spacing_m=line_spacing_m)
         self._mission_loaded_boundary = path
         self.logger.info(
             "link",
@@ -621,6 +641,7 @@ class Application:
             filename=filename,
             mission_id=mission.id,
             waypoints=len(mission.waypoints),
+            line_spacing_m=mission.line_spacing_m,
         )
         return CommandResult.ok_result(
             f"loaded {len(mission.waypoints)} waypoints "

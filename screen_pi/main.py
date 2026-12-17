@@ -23,14 +23,14 @@ Modes:
     --ground-config=F   Boat/console config (default: the one screen.yaml names)
 
 Workflow:
-  1. Start → Auto-connect to Boat Pi over WiFi/WiFi HaLow
-  2. Verify link UP, video stream LIVE
-  3. Select/upload mission boundary KML
-  4. Review planned waypoints on map
+  1. Start → WI-FI SETUP from screen (step 0), join same Wi-Fi as Boat Pi
+  2. Auto-discover Boat Pi (no IP needed) → verify LINK UP, video LIVE
+  3. Select spacing, UPLOAD KML (auto-creates waypoints) or LOAD MISSION
+  4. Review planned waypoints, GPS/home, WPs created/reached on map
   5. Press START (ARM gate confirms link is UP)
-  6. Monitor mission: position, camera, telemetry
-  7. Operator controls: PAUSE/RESUME/HOLD/RETURN_HOME/ABORT
-  8. Mission complete → Auto-download telemetry & mission report
+  6. Monitor mission: position, camera, GPS/home, waypoints, telemetry
+  7. Controls: START/PAUSE/RESUME/HOLD/RETURN_HOME/ABORT + manual takeover
+  8. Mission complete → review/download telemetry & mission report
 """
 
 from __future__ import annotations

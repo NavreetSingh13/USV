@@ -33,7 +33,7 @@ def test_defaults_are_a_working_kiosk():
     to be safe on their own, or a fresh install boots into something that can
     arm a boat with one tap."""
     cfg = load_screen_config("does/not/exist.yaml")
-    assert cfg.fullscreen is True
+    assert cfg.fullscreen is False
     assert cfg.require_two_step_arm is True
     assert cfg.abort_immediate is True
     cfg.validate()  # must not raise

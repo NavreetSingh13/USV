@@ -44,14 +44,37 @@ apt-get install -y --no-install-recommends avahi-daemon avahi-utils network-mana
 systemctl enable --now avahi-daemon >/dev/null 2>&1 || warn "could not enable avahi"
 systemctl enable --now NetworkManager >/dev/null 2>&1 || warn "could not enable NetworkManager"
 
-chmod +x "${PROJECT_ROOT}/scripts/start_boat.sh" || true
+chmod +x "${PROJECT_ROOT}/scripts/start_boat.sh" \
+         "${PROJECT_ROOT}/scripts/setup_network.sh" \
+         "${PROJECT_ROOT}/scripts/install_service.sh" || true
+
+# ---------------------------------------------------------------- network #
+log "installing usv-network.service (auto-connect to USV_NETWORK, static 192.168.50.20)"
+cat > /etc/systemd/system/usv-network.service <<EOF
+[Unit]
+Description=USV Boat network (connect to USV_NETWORK)
+Wants=NetworkManager.service
+After=NetworkManager.service
+Before=usv-boat.service
+
+[Service]
+Type=oneshot
+ExecStart=${PROJECT_ROOT}/scripts/setup_network.sh
+RemainAfterExit=yes
+# Do not fail boot if screen hotspot not up yet; NM autoconnect handles it.
+SuccessExitStatus=0 1 2 3 4 5 6 7 8 9 10
+TimeoutStartSec=60
+
+[Install]
+WantedBy=multi-user.target
+EOF
 
 log "installing usv-boat.service"
 cat > /etc/systemd/system/usv-boat.service <<EOF
 [Unit]
 Description=USV Boat Computer (remote/headless)
-After=network-online.target
-Wants=network-online.target
+After=network-online.target usv-network.service
+Wants=network-online.target usv-network.service
 
 [Service]
 Type=simple
@@ -75,6 +98,8 @@ WantedBy=multi-user.target
 EOF
 
 systemctl daemon-reload
+systemctl enable usv-network.service >/dev/null 2>&1 || true
+systemctl start usv-network.service || warn "boat network not connected yet (screen hotspot may be off)"
 systemctl enable --now usv-boat.service
 
 cat <<NEXT

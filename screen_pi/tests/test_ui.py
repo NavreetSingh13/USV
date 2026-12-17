@@ -68,7 +68,8 @@ def test_a_lost_link_is_the_headline(rig):
     text, severity = view.headline()
     assert "NO LINK" in text
     assert severity == "bad"
-    assert "HaLow" in view.advisory()
+    advisory = view.advisory()
+    assert "WI-FI SETUP" in advisory or "auto-discovery" in advisory
 
 
 def test_a_blocked_arm_explains_itself(rig):

@@ -9,7 +9,7 @@ screen:
   ground_config: "../config/ground_station.yaml"
 
   # ---------------------------------------------------------------- display --
-  fullscreen: true
+  fullscreen: false
   cursor_hide_ms: 3000
   min_width: 800
   min_height: 480

@@ -33,12 +33,14 @@ Enhanced UI features:
 from __future__ import annotations
 
 import logging
+import subprocess
+import sys
 import time
 import tkinter as tk
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from tkinter import filedialog, messagebox
+from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -232,23 +234,29 @@ class KioskView:
         snap = self.sup.app.snapshot
         margin: LinkMargin = self.sup.link_margin
         state = self.link_state()
-        
+
         severity = _pick(
             (state not in ("UP", "DEGRADED"), "bad", ""),
             (margin.quality.value in ("POOR", "CRITICAL"), "warn", ""),
         )
-        
+
         rows = []
         if snap.has_fix:
-            rows.append(("Position", f"{snap.lat:.6f}, {snap.lon:.6f}"))
+            rows.append(("GPS", f"{snap.lat:.6f}, {snap.lon:.6f}"))
+        else:
+            rows.append(("GPS", "NO FIX"))
+        rows.append(("Fix", f"{snap.fix_type} sats={snap.satellites} hdop={snap.hdop:.1f}"))
+        rows.append(("Waypoints created", str(snap.waypoint_total)))
+        rows.append(("Waypoint reached", f"{snap.waypoint_index} / {snap.waypoint_total}"))
+        if snap.home_lat is not None and snap.home_lon is not None:
+            rows.append(("Home location", f"{snap.home_lat:.6f}, {snap.home_lon:.6f}"))
+        else:
+            rows.append(("Home location", "not acquired"))
         if snap.heading_deg is not None:
             rows.append(("Heading", f"{snap.heading_deg:.0f}°"))
         if snap.speed_mps is not None:
             rows.append(("Speed", f"{snap.speed_mps:.2f} m/s"))
-        rows.append(("Waypoint", f"{snap.waypoint_index} / {snap.waypoint_total}"))
-        if snap.waypoint_total > 0:
-            rows.append(("Progress", f"{snap.progress_pct:.0f}%"))
-        
+
         return ViewPanel("MAP", severity, tuple(rows))
 
     def video_panel(self) -> ViewPanel:
@@ -378,7 +386,10 @@ class KioskView:
         if text.startswith("CANNOT ARM"):
             return self.sup.arm_status.blocked_advice
         if text.startswith("NO LINK"):
-            return "Check the boat Pi is powered and both HaLow radios are up."
+            return (
+                "Step 0: connect Screen Pi to the same Wi-Fi as Boat Pi (WI-FI SETUP), "
+                "then wait for auto-discovery. Check boat is powered."
+            )
         if text.startswith("DISPLAY HAS LOST"):
             return "The boat is beyond reliable range. Do not arm."
         if text.startswith("MANUAL CONTROL"):
@@ -443,12 +454,15 @@ class KioskWindow:
         self.view = view or KioskView(supervisor)
         self.root = tk.Tk()
         self.root.title("USV Screen Pi")
-        # Full screen: on a 7" panel this is the whole instrument, and a
-        # kiosk that an operator can accidentally resize or drag off-screen is
-        # a kiosk that will be.
-        self.root.attributes("-fullscreen", True)
         self._screen_w = max(320, self.root.winfo_screenwidth())
         self._screen_h = max(240, self.root.winfo_screenheight())
+        # Default to windowed mode with taskbar visible for operator access.
+        # Fullscreen can be enabled in screen.yaml (screen.fullscreen: true).
+        self.root.attributes("-fullscreen", bool(self.sup.screen.fullscreen))
+        if not bool(self.sup.screen.fullscreen):
+            w = max(int(self.sup.screen.min_width), int(self._screen_w * 0.95))
+            h = max(int(self.sup.screen.min_height), int(self._screen_h * 0.90))
+            self.root.geometry(f"{w}x{h}+20+20")
         self._scale = max(
             0.7, min(1.6, min(self._screen_w / 800.0, self._screen_h / 480.0))
         )
@@ -464,6 +478,7 @@ class KioskWindow:
         self._mission_status: tk.Label | None = None
         self._status_frame: tk.Frame | None = None
         self._mission_bar: tk.Frame | None = None
+        self._spacing_var: tk.StringVar | None = None
         self._bottom_bar: tk.Frame | None = None
         self._manual_bar: tk.Frame | None = None
         self._manual_toggle: tk.Button | None = None
@@ -566,11 +581,12 @@ class KioskWindow:
         colours = self.view.colours
         bar = tk.Frame(parent, background=colours["bg"])
         bar.grid(row=0, column=0, sticky="ew")
-        bar.columnconfigure(2, weight=1)
+        bar.columnconfigure(5, weight=1)
         self._mission_bar = bar
 
         for col, (text, command) in enumerate(
             (
+                ("WI-FI SETUP", self._on_wifi_setup),
                 ("UPLOAD KML", self._on_upload),
                 ("LOAD MISSION", self._on_load),
             )
@@ -590,6 +606,25 @@ class KioskWindow:
             button.configure(command=command)
             button.grid(row=0, column=col, sticky="w", padx=(0, 6))
 
+        tk.Label(
+            bar,
+            text="Spacing (m):",
+            font=self._fonts["small"],
+            background=colours["bg"],
+            foreground=colours["label"],
+        ).grid(row=0, column=3, sticky="w", padx=(8, 2))
+
+        self._spacing_var = tk.StringVar(value="12")
+        spacing_box = ttk.Combobox(
+            bar,
+            textvariable=self._spacing_var,
+            values=["5", "8", "10", "12", "15", "20", "25", "30", "40", "50"],
+            width=4,
+            state="readonly",
+            font=self._fonts["small"],
+        )
+        spacing_box.grid(row=0, column=4, sticky="w", padx=(0, 8))
+
         self._mission_status = tk.Label(
             bar,
             text="",
@@ -598,7 +633,23 @@ class KioskWindow:
             foreground=colours["label"],
             anchor="w",
         )
-        self._mission_status.grid(row=0, column=2, sticky="ew")
+        self._mission_status.grid(row=0, column=5, sticky="ew")
+
+    def _on_wifi_setup(self) -> None:
+        """Open the Wi-Fi setup window so the operator can connect on startup."""
+        script = Path(__file__).resolve().parents[1] / "scripts" / "wifi_setup.py"
+        if not script.is_file():
+            messagebox.showerror(
+                "Wi-Fi setup unavailable",
+                f"Could not find Wi-Fi setup script:\n{script}",
+                parent=self.root,
+            )
+            return
+        try:
+            subprocess.Popen([sys.executable, str(script)], close_fds=True)
+            self._set_mission_status("Wi-Fi setup opened — connect to network, then boat auto-discovery will resume")
+        except Exception as exc:  # noqa: BLE001 - UI action must not crash kiosk
+            messagebox.showerror("Wi-Fi setup failed", str(exc), parent=self.root)
 
     def _on_upload(self) -> None:
         try:
@@ -612,13 +663,20 @@ class KioskWindow:
             return
         if not path:
             return
+        name = Path(path).name
+        spacing = self._selected_spacing_m()
         try:
             started = self.sup.app.upload_mission(Path(path))
         except Exception as exc:  # noqa: BLE001 - show the failure to the operator
             messagebox.showerror("Upload failed", str(exc), parent=self.root)
             return
         if started:
-            self._set_mission_status(f"uploading {Path(path).name}…")
+            # Auto-load after upload so waypoints are created immediately with the
+            # selected spacing, while keeping the LOAD MISSION button available.
+            self._pending_load = name
+            self._set_mission_status(
+                f"uploading {name}… will create waypoints at {spacing:.0f} m spacing"
+            )
         else:
             messagebox.showwarning(
                 "Upload refused", "A transfer is already running.", parent=self.root
@@ -741,10 +799,21 @@ class KioskWindow:
         self.root.wait_window(dialog)
         return result["name"]
 
+    def _selected_spacing_m(self) -> float:
+        raw = self._spacing_var.get() if self._spacing_var is not None else "12"
+        try:
+            value = float(raw)
+        except (TypeError, ValueError):
+            value = 12.0
+        return max(1.0, min(200.0, value))
+
     def _dispatch_load(self, name: str) -> None:
-        result = self.sup.dispatch("LOAD_MISSION", filename=name)
+        spacing = self._selected_spacing_m()
+        result = self.sup.dispatch(
+            "LOAD_MISSION", filename=name, line_spacing_m=spacing
+        )
         if result.ok:
-            self._set_mission_status(f"loading {name}")
+            self._set_mission_status(f"loading {name} (spacing {spacing:.0f} m)")
         else:
             messagebox.showwarning("Load refused", result.summary(), parent=self.root)
 
@@ -1262,26 +1331,36 @@ class KioskWindow:
             transfer_state, transfer_name, sent, total, detail = (
                 self.sup.app.missions.progress()
             )
+            gps = (
+                f"GPS {snapshot.lat:.6f},{snapshot.lon:.6f}"
+                if snapshot.has_fix
+                else "GPS NO FIX"
+            )
+            home = (
+                f"Home {snapshot.home_lat:.6f},{snapshot.home_lon:.6f}"
+                if snapshot.home_lat is not None and snapshot.home_lon is not None
+                else "Home -"
+            )
+            wp_summary = (
+                f"WPs created {snapshot.waypoint_total} · "
+                f"WP reached {snapshot.waypoint_index}/{snapshot.waypoint_total}"
+            )
+            live = f"{gps} · {home} · {wp_summary}"
             if transfer_state.value in ("VALIDATING", "UPLOADING", "VERIFYING"):
                 pct = f" {100.0 * sent / total:.0f}%" if total else ""
                 self._mission_status.configure(
-                    text=f"{transfer_state.value.lower()} {transfer_name}{pct} — {detail}"
+                    text=f"{transfer_state.value.lower()} {transfer_name}{pct} — {detail} | {live}"
                 )
             elif transfer_state.value == "FAILED" and detail:
-                self._mission_status.configure(text=f"transfer failed: {detail}")
+                self._mission_status.configure(text=f"transfer failed: {detail} | {live}")
             elif mission_id and mission_id != "-":
                 planned = len(self.sup.app.view_state().planned)
-                wp = (
-                    f" · wp {snapshot.waypoint_index}/{snapshot.waypoint_total}"
-                    if snapshot.waypoint_total
-                    else ""
-                )
                 plan = f" · plan {planned} pts" if planned else ""
                 self._mission_status.configure(
-                    text=f"mission {mission_id}{wp}{plan}"
+                    text=f"mission {mission_id}{plan} | {live}"
                 )
             else:
-                self._mission_status.configure(text=detail or "")
+                self._mission_status.configure(text=live)
 
         # Update START button state. The label stays START; the progress is
         # appended so a hold looks like a hold rather than a different button.

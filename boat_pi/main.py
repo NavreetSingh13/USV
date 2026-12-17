@@ -446,6 +446,30 @@ def main(argv: list[str] | None = None) -> int:
             f"camera={d.camera_healthy} "
             f"faults={d.active_faults or 'none'}"
         )
+        # GPS startup confirmation - required for autonomous navigation.
+        try:
+            cfg = app.config
+            gnss_cfg = cfg.gnss if cfg is not None else None
+            if gnss_cfg is not None:
+                _step(
+                    f"[PHASE 1/6] GPS port={gnss_cfg.port} baud={gnss_cfg.baud} "
+                    f"(expected wiring: GPS TX->Pi RX pin10, GPS RX->Pi TX pin8)"
+                )
+            if app.gnss is not None:
+                rec = app.gnss.read()
+                if rec is not None:
+                    _step(
+                        f"[PHASE 1/6] GPS FIX: lat={rec.lat:.6f} lon={rec.lon:.6f} "
+                        f"sats={rec.num_sats} hdop={rec.hdop:.2f} fix={rec.fix_quality}"
+                    )
+                else:
+                    streaming = bool(getattr(app.gnss, "has_stream", lambda: False)())
+                    _step(
+                        f"[PHASE 1/6] GPS connected/streaming={streaming} but no qualified fix yet; "
+                        "acquire_home() will wait for an accurate fix before arming."
+                    )
+        except Exception as exc:  # noqa: BLE001 - startup status only
+            _step(f"[PHASE 1/6] GPS status check warning: {exc}")
         if app.camera is not None and not app.camera.is_healthy():
             _step(
                 "[PHASE 1/6] WARNING: camera not healthy — the mission will "

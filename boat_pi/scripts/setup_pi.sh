@@ -1,29 +1,24 @@
 #!/usr/bin/env bash
-# Raspberry Pi bring-up for the USV stack.
+# Boat Pi bring-up for the USV stack + automatic USV_NETWORK connection.
 #
-# Run on the boat's Pi (Raspberry Pi OS Bookworm or later):
+# Run on the boat Pi (Raspberry Pi OS Bookworm or later):
 #     sudo bash scripts/setup_pi.sh
 #
-# What it does:
-#   1. Enables the hardware UART (GNSS) and the I2C bus (battery monitor).
-#   2. Installs every runtime dependency via apt (avoids pip/PEP 668 issues
-#      on Raspberry Pi OS: pyyaml, pyproj, shapely, pyserial, smbus2,
-#      lgpio, picamera2) plus the on-screen GUI stack (python3-tk, Pillow).
-#   3. Grants the current user access to the gpio/i2c/spi groups (the default
-#      lgpio backend drives gpiochip0 directly — no pigpio daemon required).
-#   4. Adds the current user to the video/dialout groups.
+# Does:
+#   1. Enables UART (GNSS) and I2C (battery monitor).
+#   2. Installs runtime packages (incl. NetworkManager).
+#   3. Grants gpio/i2c/spi/video/dialout groups.
+#   4. Installs + enables usv-network.service so the boat auto-connects to
+#      the Screen Pi hotspot (USV_NETWORK, static 192.168.77.2) on every boot.
 #
-# After it finishes: reboot, then verify with
-#     ls -l /dev/ttyAMA0
-#     i2cdetect -y 1
-#     python3 -c "import lgpio; h=lgpio.gpiochip_open(0); print('lgpio OK', h)"
-#
-# Then run the stack (main.py is the only entry point):
-#     python3 main.py --no-simulate --hardware-test --tolerant-hardware
-#     python3 main.py --no-simulate --remote          # ground-station mode
-#     python3 main.py --no-simulate --headless \
-#         --boundary missions/input/survey.kml --line-spacing 5
+# After it finishes: reboot.
 set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(dirname "$HERE")"
+
+log()  { printf '\033[36m==>\033[0m %s\n' "$*"; }
+warn() { printf '\033[33m!!\033[0m %s\n' "$*" >&2; }
 
 echo "==> Enabling the hardware serial port (no login console) and I2C"
 raspi-config nonint do_serial 2 || true   # 2 = UART enabled, login console off
@@ -43,19 +38,46 @@ apt-get install -y \
   python3-pil \
   python3-pil.imagetk \
   python3-tk \
-  i2c-tools
+  python3-smbus2 \
+  i2c-tools \
+  network-manager \
+  avahi-daemon avahi-utils \
+  || echo "==> some packages unavailable; continuing"
 
-# smbus2 is what usv.hal.ports imports. Bookworm packages it separately from
-# python3-smbus; if the apt name is unavailable, the pip install in
-# requirements.txt provides it. Do not let a missing optional package abort
-# the whole bring-up.
-apt-get install -y python3-smbus2 \
-  || echo "==> python3-smbus2 not available via apt; pip will install smbus2"
+echo "==> Granting gpio, i2c, spi, camera (video) and serial (dialout) access to ${SUDO_USER:-$USER}"
+TARGET_USER="${SUDO_USER:-$USER}"
+usermod -a -G gpio,i2c,spi,video,dialout "$TARGET_USER" || true
 
-echo "==> Granting gpio, i2c, spi, camera (video) and serial (dialout) access to $USER"
-usermod -a -G gpio,i2c,spi,video,dialout "$USER" || true
+# ---------------------------------------------------------------- network #
+log "configuring automatic connection to Screen Pi hotspot (USV_NETWORK)"
+chmod +x "${PROJECT_ROOT}/scripts/setup_network.sh" \
+         "${PROJECT_ROOT}/scripts/start_boat.sh" \
+         "${PROJECT_ROOT}/scripts/install_service.sh" || true
 
-echo "==> lgpio drives gpiochip0 directly — no pigpio daemon is required"
+cat > /etc/systemd/system/usv-network.service <<EOF
+[Unit]
+Description=USV Boat network (connect to USV_NETWORK)
+Wants=NetworkManager.service
+After=NetworkManager.service
+Before=usv-boat.service
+
+[Service]
+Type=oneshot
+ExecStart=${PROJECT_ROOT}/scripts/setup_network.sh
+RemainAfterExit=yes
+# Do not fail boot if screen hotspot not up yet; NM autoconnect handles it.
+SuccessExitStatus=0 1 2 3 4 5 6 7 8 9 10
+TimeoutStartSec=60
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+systemctl daemon-reload
+systemctl enable NetworkManager avahi-daemon >/dev/null 2>&1 || true
+systemctl enable usv-network.service >/dev/null 2>&1 || true
+# Apply profile now (connect will happen when hotspot is visible).
+bash "${PROJECT_ROOT}/scripts/setup_network.sh" || warn "network not connected yet (screen hotspot may be off) - will autoconnect on boot"
 
 echo
 echo "Done. Reboot now so UART/I2C/group changes take effect:"
@@ -64,4 +86,6 @@ echo
 echo "Post-boot verifications:"
 echo "    ls -l /dev/ttyAMA0"
 echo "    i2cdetect -y 1"
-echo "    python3 -c \"import lgpio; h=lgpio.gpiochip_open(0); print('lgpio OK', h)\""
+echo "    nmcli -t -f NAME,DEVICE connection show --active   # should show usv-network on wlan0"
+echo "    ip -4 addr show wlan0                              # should show 192.168.50.20/24"
+echo "    ping -c 2 192.168.50.10                            # screen pi (hotspot gateway)"

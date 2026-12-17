@@ -297,11 +297,13 @@ The boat service runs `scripts/start_boat.sh`; the desktop autostart runs
 The screen Pi is the sole operator interface. The boat runs in ground-station
 mode (`python main.py --no-simulate --remote`) and owns the mission.
 
-1. **Power on both Pis.** The link comes up automatically. The screen shows
-   `LINK UP`, attitude/position telemetry, battery and video (if fitted).
-2. **Load the survey.** Choose an uploaded KML on the screen, or upload a new
-   boundary KML. The boat validates the polygon and plans the lawnmower track;
-   the screen displays the planned path.
+1. **Power on both Pis.** Connect Screen Pi Wi-Fi with **WI-FI SETUP** (step 0),
+   then wait for auto-discovery. The screen shows `LINK UP`, GPS fix/sats/HDOP,
+   home location, battery and video (if fitted).
+2. **Load the survey.** Select **Spacing (m)**, tap **UPLOAD KML**; after upload
+   verification the screen auto-loads the mission and the boat creates waypoints
+   at the selected spacing. **LOAD MISSION** can re-plan an uploaded boundary.
+   The screen shows real-time WPs created, WP reached, GPS, home, map and camera.
 3. **ARM.** Press and **hold START for 1.5 s**. A visible **3 s countdown**
    starts. When it reaches zero the boat arms and begins the mission.
    - Releasing the button **during the 1.5 s hold** cancels the gesture.
@@ -309,8 +311,8 @@ mode (`python main.py --no-simulate --remote`) and owns the mission.
      countdown; the gesture already happened.
    - `HOLD`, `ABORT`, `RETURN_HOME`, a link loss, or an active alarm cancels
      the countdown.
-4. **Monitor.** The screen shows map/track, camera, battery, waypoint
-   progress and link margin/airtime budget.
+4. **Monitor.** The screen shows map/track, camera, battery, GPS/home, waypoint
+   progress (created/reached), and link margin/airtime budget.
 5. **Intervene at any time.** Safety commands are never gated by the arm
    interlock:
 
@@ -396,7 +398,7 @@ Screen configuration:
 
 | File | Purpose |
 |------|---------|
-| `screen.yaml` | Display, GPIO buttons, arm hold/countdown, link budget, health, watchdog |
+| `screen.yaml` | Display (windowed by default, taskbar visible), GPIO buttons, arm hold/countdown, link budget, health, watchdog |
 | `ground_station.yaml` | Boat address, ports, ACK policy, video, recording |
 
 Physical buttons are configured in `screen.yaml` as BCM GPIO numbers, e.g.:

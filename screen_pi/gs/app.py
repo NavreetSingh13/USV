@@ -65,6 +65,12 @@ class BoatSnapshot:
     thruster_left_pct: float | None = None
     thruster_right_pct: float | None = None
     battery_v: float | None = None
+    fix_type: str = "NO_FIX"
+    satellites: int = 0
+    hdop: float = 0.0
+    home_lat: float | None = None
+    home_lon: float | None = None
+    home_distance_m: float | None = None
     manual_active: bool = False
     manual_timed_out: bool = False
     manual_throttle_pct: float | None = None
@@ -94,18 +100,22 @@ class BoatSnapshot:
         ]
         if self.mission_id != "-":
             out.append(("Mission", self.mission_id))
-        if self.waypoint_total:
-            out.append(
-                (
-                    "Waypoint",
-                    (
-                        f"{self.waypoint_index} / {self.waypoint_total} "
-                        f"({self.progress_pct:.0f}%)"
-                    ),
-                )
-            )
+        out.append(("Waypoints created", str(self.waypoint_total)))
+        out.append(("Waypoint reached", f"{self.waypoint_index} / {self.waypoint_total}"))
         if self.has_fix:
-            out.append(("Position", f"{self.lat:.6f}, {self.lon:.6f}"))
+            out.append(("GPS", f"{self.lat:.6f}, {self.lon:.6f}"))
+        else:
+            out.append(("GPS", "NO FIX"))
+        out.append(
+            ("GPS detail", f"{self.fix_type} sats={self.satellites} hdop={self.hdop:.1f}")
+        )
+        if self.home_lat is not None and self.home_lon is not None:
+            home = f"{self.home_lat:.6f}, {self.home_lon:.6f}"
+            if self.home_distance_m is not None:
+                home += f" ({self.home_distance_m:.0f} m away)"
+            out.append(("Home location", home))
+        else:
+            out.append(("Home location", "not acquired"))
         if self.heading_deg is not None:
             out.append(("Heading", f"{self.heading_deg:.0f} deg"))
         if self.speed_mps is not None:
@@ -339,6 +349,12 @@ class GroundStationApp:
                     payload, "thruster_right_pct", "right_thrust_pct"
                 ),
                 battery_v=_number(payload, "battery_v", "battery_voltage"),
+                fix_type=_text(payload, "fix_type", "fix", default="NO_FIX"),
+                satellites=int(_number(payload, "satellites", "num_sats", "num_satellites") or 0),
+                hdop=float(_number(payload, "hdop") or 0.0),
+                home_lat=_number(payload, "home_lat", "home_latitude"),
+                home_lon=_number(payload, "home_lon", "home_longitude"),
+                home_distance_m=_number(payload, "home_distance_m"),
                 manual_active=manual_active,
                 manual_timed_out=manual_timed_out,
                 manual_throttle_pct=manual_throttle,
@@ -424,14 +440,25 @@ class GroundStationApp:
     def request_status(self) -> CommandTicket:
         return self.link.send_command(proto.Command.REQUEST_STATUS)
 
-    def load_mission(self, filename: str) -> CommandTicket:
+    def load_mission(
+        self, filename: str, *, line_spacing_m: float | None = None
+    ) -> CommandTicket:
         """Ask the boat to plan an already-uploaded boundary file."""
         if not filename:
             self.events.fail("app", "no mission file selected")
             return _no_ticket(proto.Command.LOAD_MISSION)
-        return self.link.send_command(
-            proto.Command.LOAD_MISSION, {"filename": filename}
-        )
+        args: dict[str, Any] = {"filename": filename}
+        if line_spacing_m is not None:
+            try:
+                spacing = float(line_spacing_m)
+            except (TypeError, ValueError):
+                self.events.fail("app", f"invalid line spacing {line_spacing_m!r}")
+                return _no_ticket(proto.Command.LOAD_MISSION)
+            if not math.isfinite(spacing) or not 1.0 <= spacing <= 200.0:
+                self.events.fail("app", f"line spacing out of range: {spacing}")
+                return _no_ticket(proto.Command.LOAD_MISSION)
+            args["line_spacing_m"] = spacing
+        return self.link.send_command(proto.Command.LOAD_MISSION, args)
 
     def start_mission(self) -> CommandTicket:
         """START — the command that arms the boat.

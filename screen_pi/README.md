@@ -187,7 +187,7 @@ That path resolves relative to `screen_pi/config/`.
 ## Run
 
 ```bash
-# Fullscreen kiosk (touchscreen)
+# Kiosk (windowed by default; set screen.fullscreen: true for dedicated fullscreen)
 python main.py
 
 # Headless console: useful over SSH and for smoke tests
