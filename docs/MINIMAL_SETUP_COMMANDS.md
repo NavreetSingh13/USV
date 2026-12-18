@@ -1,42 +1,74 @@
 # Minimal setup commands (Screen Pi + Boat Pi)
 
-These are the exact minimal commands to establish communication over the Screen Pi hotspot.
+## What this does (automatic after setup)
 
-## Network (real, fixed)
+- **Screen Pi** connects to the internet via **ethernet (eth0)** or a **USB Wi-Fi adapter** (wlan1, wlan2, etc.)
+- **Screen Pi** also creates hotspot **`USV_NETWORK`** on **wlan0** (WPA2) with fixed IP `192.168.50.10/24`
+- **Boat Pi** automatically joins **`USV_NETWORK`** on boot and gets fixed static IP `192.168.50.20/24`
+- **Boat Pi** starts the USV stack in remote/headless mode on boot
+- **Screen Pi** starts the kiosk (autostart install) on boot
+- After link is up: boat sends camera/video + telemetry to screen; screen uploads KML and sends commands (START arms the boat)
+
+**No dummy/simulated data is used. Do not run with `--simulate`.**
+
+## Critical: Raspberry Pi WiFi Hardware Limitation
+
+> **Raspberry Pi built-in WiFi (Pi 3/4/5) does NOT reliably support concurrent AP+STA mode.**
+> You CANNOT use the same wlan0 for both internet client AND hotspot simultaneously.
+> 
+> **You MUST use one of these configurations:**
+> 1. **Ethernet (eth0) for internet + wlan0 for USV_NETWORK hotspot** ← **RECOMMENDED (most reliable)**
+> 2. **USB Wi-Fi adapter for internet (wlan1) + wlan0 for USV_NETWORK hotspot**
+> 3. **Two USB Wi-Fi adapters** (one for AP, one for STA)
+
+## Fixed network (real values)
 
 - Hotspot SSID: `USV_NETWORK`
 - Hotspot password: `USVNetwork2026`
-- Screen Pi (hotspot gateway): `192.168.50.10/24`
-- Boat Pi (static client): `192.168.50.20/24`
+- Screen Pi hotspot IP (gateway on USV link): `192.168.50.10/24` (on wlan0)
+- Boat Pi static IP: `192.168.50.20/24` (on wlan0)
 
-Ports (must match configs on both Pis):
-- UDP telemetry: `14550` (boat -> screen)
-- UDP commands:  `14551` (screen -> boat)
-- TCP KML/files: `14552` (screen -> boat)
-- UDP video:     `14560` (boat -> screen)
+Ports (same on both Pis):
+- UDP `14550` boat -> screen telemetry
+- UDP `14551` screen -> boat commands
+- TCP `14552` screen -> boat KML/file upload
+- UDP `14560` boat -> screen video
 
 ---
 
 ## 1) Screen Pi (run once)
 
-Connect the Screen Pi to internet (ethernet recommended, or a second Wi-Fi) before/after this as needed.
-
 ```bash
-cd ~/usv/screen_pi
+cd ~/usv/screen-pi
 sudo bash scripts/setup_pi.sh
 sudo bash scripts/install_autostart.sh
-sudo reboot
 ```
 
-What this does (automatic on every boot):
-- Creates/repairs hotspot `USV_NETWORK` with static IP `192.168.50.10` (`usv-hotspot.service`).
-- Starts the kiosk on login (`~/.config/autostart/usv-kiosk.desktop`).
+**Connect Screen Pi to internet (REQUIRED - choose ONE):**
 
-Manual check (optional):
+**Option A: Ethernet (BEST - most reliable)**
 ```bash
-nmcli -t -f NAME,DEVICE connection show --active
-ip -4 addr show wlan0
-# expect 192.168.50.10/24 on wlan0 and SSID USV_NETWORK active
+# Just plug in ethernet cable. That's it.
+# The usv-internet.service will auto-detect and configure eth0 on every boot.
+```
+
+**Option B: USB Wi-Fi adapter**
+```bash
+# 1. Plug in USB Wi-Fi adapter (appears as wlan1, wlan2, etc.)
+# 2. Configure it (one-time):
+nmcli device wifi list ifname wlan1
+nmcli device wifi connect "<YOUR_INTERNET_SSID>" password "<PASSWORD>" ifname wlan1
+# 3. The usv-internet.service will auto-connect on every boot.
+```
+
+**Option C: Desktop GUI**
+- Use the "USV Wi-Fi Setup" shortcut on desktop
+- Connect to your internet Wi-Fi on the USB adapter (NOT wlan0)
+- Keep wlan0 reserved for USV_NETWORK hotspot
+
+Reboot:
+```bash
+sudo reboot
 ```
 
 ---
@@ -44,74 +76,102 @@ ip -4 addr show wlan0
 ## 2) Boat Pi (run once)
 
 ```bash
-cd ~/usv/boat_pi
+cd ~/usv/boat-pi
 sudo bash scripts/setup_pi.sh
 sudo bash scripts/install_service.sh
 sudo reboot
 ```
 
-What this does (automatic on every boot):
-- Configures Wi-Fi client for `USV_NETWORK` with static IP `192.168.50.20` (`usv-network.service`).
-- Starts the boat stack in remote/headless mode (`usv-boat.service`, runs `start_boat.sh --remote --headless`).
+---
 
-Manual check (optional):
-```bash
-nmcli -t -f NAME,DEVICE connection show --active
-ip -4 addr show wlan0
-# expect 192.168.50.20/24 on wlan0 and connected to USV_NETWORK
-ping -c 2 192.168.50.10
-```
+## 3) Normal power-on (no commands needed)
+
+1. **Power on Screen Pi**. It brings up:
+   - Hotspot `USV_NETWORK` on wlan0 (`usv-hotspot.service`)
+   - Internet on eth0 or USB Wi-Fi (`usv-internet.service`)
+   - Kiosk autostart (`install_autostart.sh`)
+2. **Ensure Screen Pi has internet** (ethernet plugged in or USB Wi-Fi connected)
+3. **Power on Boat Pi**. It auto-connects to `USV_NETWORK` and gets `192.168.50.20` (`usv-network.service`), then starts the boat stack (`usv-boat.service`, remote/headless).
+4. Wait for telemetry/link to show connected on the Screen Pi.
 
 ---
 
-## 3) Bring-up (every time, no commands needed)
-
-1. Power on Screen Pi (hotspot comes up automatically).
-2. Power on Boat Pi (it auto-joins `USV_NETWORK` and gets `192.168.50.20` automatically).
-3. Boat service auto-starts: `usv-boat.service` (remote/headless).
-4. Screen kiosk auto-starts.
-
-If you ever need to start manually (debug only):
-```bash
-# Screen Pi
-cd ~/usv/screen_pi
-./scripts/start_screen.sh
-
-# Boat Pi
-cd ~/usv/boat_pi
-./scripts/start_boat.sh --remote --headless
-```
-
----
-
-## 4) Verify communication
+## 4) Quick verification (only if needed)
 
 On Screen Pi:
 ```bash
+# Check active connections
+nmcli -t -f NAME,DEVICE connection show --active
+
+# Hotspot should be on wlan0
+ip -4 addr show wlan0          # expect 192.168.50.10/24
+
+# Internet should be on eth0 or wlan1
+ip -4 addr show eth0           # or wlan1
+
+# Test boat connectivity
 ping -c 2 192.168.50.20
+
+# Test internet
+ping -c 2 8.8.8.8
 ```
 
 On Boat Pi:
 ```bash
+nmcli -t -f NAME,DEVICE connection show --active
+ip -4 addr show wlan0          # expect 192.168.50.20/24
 ping -c 2 192.168.50.10
-sudo ss -lunp | grep -E '14550|14551|14560'
-sudo ss -ltnp | grep 14552
+ss -lunp | grep -E '14550|14551|14560'
+ss -ltnp | grep 14552
 ```
 
-Firewall (only if enabled): allow UDP `14550,14551,14560` and TCP `14552`.
+If a firewall is enabled, allow UDP `14550,14551,14560` and TCP `14552`.
 
 ---
 
-## 5) Operator flow (real data only)
+## 5) Mission / camera / start (real operation)
 
-1. Confirm the Screen Pi shows the boat link as connected (telemetry updating).
-2. Upload the real KML mission from the Screen Pi (KML is sent over TCP `14552`; Screen auto-sends `LOAD_MISSION`).
-3. Press **START** on Screen Pi.
-   - Screen sends `START` (UDP `14551`).
-   - Boat receives `START`, loads/checks mission, acquires home, runs pre-arm checks, then arms.
-4. Camera feed: boat publishes camera/video to Screen Pi on UDP `14560` (requires camera enabled and working on Boat Pi).
+1. Confirm link is connected (telemetry updating on Screen Pi).
+2. Upload the real KML from Screen Pi (UI upload). Screen uploads over TCP `14552` and sends `LOAD_MISSION`.
+3. Press **START** on Screen Pi. Screen sends `START` (UDP `14551`); boat validates mission + link/pre-arm checks, then arms and runs.
+4. Camera feed is streamed from boat to screen on UDP `14560` (camera must be connected/enabled on Boat Pi).
 
-Important:
-- Do **not** run with `--simulate` for real operation.
-- Boat must be started with `--remote` for Screen Pi commands to be accepted.
-- START will be rejected unless a mission is loaded and the link/health checks pass.
+Manual debug start only (not needed in normal use):
+```bash
+# Screen Pi
+cd ~/usv/screen-pi && ./scripts/start_screen.sh
+
+# Boat Pi
+cd ~/usv/boat-pi && ./scripts/start_boat.sh --remote --headless
+```
+
+---
+
+## Troubleshooting
+
+**Hotspot not starting?**
+```bash
+journalctl -u usv-hotspot -f
+# Check if wlan0 is being used for internet
+nmcli device status
+```
+
+**No internet on Screen Pi?**
+```bash
+journalctl -u usv-internet -f
+# Check interfaces
+ip link show
+# Manually configure if needed
+nmcli device wifi connect "<SSID>" password "<PASS>" ifname wlan1
+```
+
+**Boat Pi not connecting?**
+```bash
+# On Boat Pi
+journalctl -u usv-network -f
+nmcli device wifi list ifname wlan0
+# Should see USV_NETWORK
+```
+
+**Using USB Wi-Fi that supports concurrent AP+STA?**
+If you have a USB adapter with Realtek RTL8812AU/RTL8821CU or MediaTek MT7612U that supports concurrent AP+STA, the scripts will auto-detect and allow using it for both. But this is NOT the built-in Pi WiFi.

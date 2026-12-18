@@ -24,7 +24,7 @@ warn() { printf '\033[33m!!\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[31mXX\033[0m %s\n' "$*" >&2; exit 1; }
 
 [[ $EUID -eq 0 ]] || die "run as root: sudo $0"
-[[ -f "${PROJECT_ROOT}/main.py" ]] || die "run this from boat_pi/scripts/install_service.sh"
+[[ -f "${PROJECT_ROOT}/main.py" ]] || die "run this from boat-pi/scripts/install_service.sh"
 
 TARGET_USER="${SUDO_USER:-pi}"
 if ! id "${TARGET_USER}" >/dev/null 2>&1; then

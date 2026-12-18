@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One-shot bring-up for the Screen Pi (operator console).
 #
-# Run from the screen_pi folder:
+# Run from the screen-pi folder:
 #     sudo bash scripts/setup_pi.sh
 #
 # What it does:
@@ -35,7 +35,7 @@ warn() { printf '\033[33m!!\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[31mXX\033[0m %s\n' "$*" >&2; exit 1; }
 
 [[ $EUID -eq 0 ]] || die "run as root: sudo $0"
-[[ -f "${PROJECT_ROOT}/main.py" ]] || die "run this from screen_pi/scripts/setup_pi.sh"
+[[ -f "${PROJECT_ROOT}/main.py" ]] || die "run this from screen-pi/scripts/setup_pi.sh"
 
 # ---------------------------------------------------------------- packages #
 log "installing system packages"
@@ -46,7 +46,8 @@ apt-get install -y --no-install-recommends \
   python3-yaml python3-pil python3-pil.imagetk \
   python3-rpi.gpio \
   iw wireless-tools ethtool \
-  avahi-daemon network-manager
+  avahi-daemon network-manager \
+  usb-modeswitch usbutils
 
 log "python: $(python3 --version)"
 
@@ -144,6 +145,10 @@ chmod +x "${PROJECT_ROOT}/scripts/setup_hotspot.sh" \
          "${PROJECT_ROOT}/scripts/wifi_setup.py" \
          "${PROJECT_ROOT}/scripts/install_service.sh" \
          "${PROJECT_ROOT}/scripts/install_autostart.sh" || true
+
+# ------------------------------------------------------- internet uplink #
+log "detecting and configuring internet uplink interface"
+bash "${PROJECT_ROOT}/scripts/setup_internet_uplink.sh" || warn "internet uplink setup had issues (will retry on boot)"
 cat > /etc/systemd/system/usv-hotspot.service <<EOF
 [Unit]
 Description=USV Screen hotspot (USV_NETWORK)
@@ -180,7 +185,7 @@ NET
 fi
 
 # ---------------------------------------------------------------- protocol #
-if [[ -f "${PROJECT_ROOT}/sync_protocol.py" && -f "${PROJECT_ROOT}/../boat_pi/src/usv/link/protocol.py" ]]; then
+if [[ -f "${PROJECT_ROOT}/sync_protocol.py" && -f "${PROJECT_ROOT}/../boat-pi/src/usv/link/protocol.py" ]]; then
   log "re-syncing the shared protocol from the boat source tree"
   python3 "${PROJECT_ROOT}/sync_protocol.py" || warn "sync failed; copy protocol.py manually"
 else

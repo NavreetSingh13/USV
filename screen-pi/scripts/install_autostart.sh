@@ -45,9 +45,34 @@ fi
 log "installing avahi and NetworkManager"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y --no-install-recommends avahi-daemon avahi-utils network-manager
+apt-get install -y --no-install-recommends avahi-daemon avahi-utils network-manager usb-modeswitch usbutils
 systemctl enable --now avahi-daemon >/dev/null 2>&1 || warn "could not enable avahi"
 systemctl enable --now NetworkManager >/dev/null 2>&1 || warn "could not enable NetworkManager"
+
+# --------------------------------------------------------------- internet uplink #
+log "installing usv-internet.service (auto-detect eth0/USB Wi-Fi for internet)"
+chmod +x "${PROJECT_ROOT}/scripts/setup_internet_uplink.sh" || true
+cat > /etc/systemd/system/usv-internet.service <<EOF
+[Unit]
+Description=USV Screen internet uplink (auto-detect eth0/USB Wi-Fi)
+Wants=NetworkManager.service
+After=NetworkManager.service
+Before=usv-hotspot.service
+
+[Service]
+Type=oneshot
+ExecStart=${PROJECT_ROOT}/scripts/setup_internet_uplink.sh
+RemainAfterExit=yes
+TimeoutStartSec=60
+# Don't fail boot if no internet yet; script handles it
+SuccessExitStatus=0 1
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable --now usv-internet.service
+systemctl start usv-internet.service || warn "internet uplink not configured yet (will retry on boot)"
 
 # --------------------------------------------------------------- hotspot #
 log "installing usv-hotspot.service (SSID=USV_NETWORK, IP=192.168.50.10)"
@@ -59,7 +84,7 @@ cat > /etc/systemd/system/usv-hotspot.service <<EOF
 [Unit]
 Description=USV Screen hotspot (USV_NETWORK)
 Wants=NetworkManager.service
-After=NetworkManager.service
+After=NetworkManager.service usv-internet.service
 
 [Service]
 Type=oneshot

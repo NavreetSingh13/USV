@@ -9,8 +9,8 @@ Wants=network-online.target usv-network.service
 [Service]
 Type=simple
 User=pi
-WorkingDirectory=/home/pi/usv/boat_pi
-ExecStart=/home/pi/usv/boat_pi/scripts/start_boat.sh --remote --headless
+WorkingDirectory=/home/pi/usv/boat-pi
+ExecStart=/home/pi/usv/boat-pi/scripts/start_boat.sh --remote --headless
 # Always: a boat that is out of range and therefore crash-looping must keep
 # trying to come back, not stay down until someone walks out to it.
 Restart=always

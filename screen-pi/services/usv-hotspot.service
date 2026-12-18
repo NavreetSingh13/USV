@@ -1,12 +1,12 @@
 [Unit]
 Description=USV Screen hotspot (USV_NETWORK)
-Wants=NetworkManager.service
-After=NetworkManager.service
+Wants=NetworkManager.service usv-internet.service
+After=NetworkManager.service usv-internet.service
 Before=usv-screen.service
 
 [Service]
 Type=oneshot
-ExecStart=/home/pi/usv/screen_pi/scripts/setup_hotspot.sh
+ExecStart=/home/pi/usv/screen-pi/scripts/setup_hotspot.sh
 RemainAfterExit=yes
 TimeoutStartSec=60
 

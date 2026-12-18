@@ -1,0 +1,16 @@
+[Unit]
+Description=USV Screen internet uplink (auto-detect eth0/USB Wi-Fi)
+Wants=NetworkManager.service
+After=NetworkManager.service
+Before=usv-hotspot.service
+
+[Service]
+Type=oneshot
+ExecStart=/home/pi/usv/screen-pi/scripts/setup_internet_uplink.sh
+RemainAfterExit=yes
+TimeoutStartSec=60
+# Don't fail boot if no internet yet; script handles it
+SuccessExitStatus=0 1
+
+[Install]
+WantedBy=multi-user.target
