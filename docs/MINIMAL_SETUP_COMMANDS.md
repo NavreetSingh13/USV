@@ -77,7 +77,7 @@ sudo reboot
 
 ```bash
 cd ~/usv/boat-pi
-sudo bash scripts/setup_pi.sh
+sudo bash scripts/setup_pi.shh
 sudo bash scripts/install_service.sh
 sudo reboot
 ```
