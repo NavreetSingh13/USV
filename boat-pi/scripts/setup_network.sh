@@ -1,23 +1,29 @@
-#!/usr/bin/env bash
-# Boat Pi: ensure Wi-Fi client profile for Screen Pi hotspot (USV_NETWORK).
-# Assigns a real static IP to the boat so the screen can reach it deterministically.
+﻿#!/usr/bin/env bash
+# Boat Pi: optional Wi-Fi client profile (only for hotspot mode).
+# NOT needed for same-Wi-Fi DHCP test.
 #
-# Real values (match screen hotspot):
-#   SSID:     USV_NETWORK
-#   PSK:      USVNetwork2026
-#   Screen:   192.168.50.10/24  (hotspot gateway)
-#   Boat:     192.168.50.20/24  (this device)
-#
-# Idempotent: safe to run on every boot.
+# Required env vars to configure:
+#   USV_HOTSPOT_SSID
+#   USV_HOTSPOT_PSK
+#   USV_BOAT_IP_CIDR (e.g. <boat_ip>/24)  OR leave empty to use DHCP
+# Optional:
+#   USV_WIFI_IFACE (default wlan0)
+#   USV_NET_CON    (default usv-network)
+
 set -euo pipefail
 
 IFNAME="${USV_WIFI_IFACE:-wlan0}"
 CON_NAME="${USV_NET_CON:-usv-network}"
-SSID="${USV_HOTSPOT_SSID:-USV_NETWORK}"
-PSK="${USV_HOTSPOT_PSK:-USVNetwork2026}"
-IP_CIDR="${USV_BOAT_IP:-192.168.50.20/24}"
+SSID="${USV_HOTSPOT_SSID:-}"
+PSK="${USV_HOTSPOT_PSK:-}"
+IP_CIDR="${USV_BOAT_IP_CIDR:-${USV_BOAT_IP:-}}"
 
 log() { echo "[usv-network] $*"; }
+
+if [[ -z "$SSID" || -z "$PSK" ]]; then
+  log "No hotspot SSID/PSK configured; skipping (same-Wi-Fi DHCP mode)."
+  exit 0
+fi
 
 if ! command -v nmcli >/dev/null 2>&1; then
   log "nmcli not found; install NetworkManager first"
@@ -25,6 +31,11 @@ if ! command -v nmcli >/dev/null 2>&1; then
 fi
 
 nmcli radio wifi on >/dev/null 2>&1 || true
+
+IP_ARGS=(ipv4.method auto)
+if [[ -n "$IP_CIDR" ]]; then
+  IP_ARGS=(ipv4.method manual ipv4.addresses "$IP_CIDR" ipv4.never-default no)
+fi
 
 if nmcli -t -f NAME connection show | grep -Fxq "$CON_NAME"; then
   log "updating existing connection $CON_NAME"
@@ -34,30 +45,22 @@ if nmcli -t -f NAME connection show | grep -Fxq "$CON_NAME"; then
     802-11-wireless.ssid "$SSID" \
     wifi-sec.key-mgmt wpa-psk \
     wifi-sec.psk "$PSK" \
-    ipv4.method manual \
-    ipv4.addresses "$IP_CIDR" \
-    ipv4.never-default yes \
+    "${IP_ARGS[@]}" \
     ipv6.method ignore \
     connection.autoconnect yes \
     connection.autoconnect-priority 100
 else
   log "creating connection $CON_NAME ($SSID on $IFNAME)"
-  nmcli connection add type wifi ifname "$IFNAME" con-name "$CON_NAME" autoconnect yes ssid "$SSID" \
+  nmcli connection add type wifi ifname "$IFNAME" con-name "$CON_NAME" \
+    ssid "$SSID" \
     802-11-wireless.mode infrastructure \
     wifi-sec.key-mgmt wpa-psk \
     wifi-sec.psk "$PSK" \
-    ipv4.method manual \
-    ipv4.addresses "$IP_CIDR" \
-    ipv4.never-default yes \
+    "${IP_ARGS[@]}" \
     ipv6.method ignore \
+    connection.autoconnect yes \
     connection.autoconnect-priority 100
 fi
 
-# Try to bring up now (will succeed when screen hotspot is in range).
-if nmcli --wait 20 connection up "$CON_NAME" ifname "$IFNAME"; then
-  log "connected to $SSID with $IP_CIDR"
-else
-  log "not connected yet (screen hotspot may be off). NM will autoconnect when available."
-fi
-
-nmcli -g GENERAL.STATE,IP4.ADDRESS device show "$IFNAME" 2>/dev/null || true
+nmcli --wait 20 connection up "$CON_NAME" ifname "$IFNAME" || true
+log "network profile applied (connect will occur when SSID is available)"

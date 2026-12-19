@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+﻿#!/usr/bin/env bash
 # One-shot bring-up for the Screen Pi (operator console).
 #
 # Run from the screen-pi folder:
@@ -95,11 +95,11 @@ else
   cat > "${CONFIG}" <<'YAML'
 config_version: 1
 ground_station:
-  # USV hotspot network (Screen Pi creates AP "USV_NETWORK", Boat Pi joins).
-  #   Screen Pi (hotspot/gateway): 192.168.50.10
-  #   Boat Pi  (static client):    192.168.50.20
-  # Pinned for deterministic bring-up (no discovery dependency).
-  boat_host: "192.168.50.20"
+  # Same-Wi-Fi mode: auto-discover boat from incoming telemetry.
+  # For hotspot mode set boat_host to the boat fixed IP/hostname.
+
+
+  boat_host: "auto"
   bind_ip: "0.0.0.0"
   telemetry_port: 14550
   command_port: 14551
@@ -234,3 +234,4 @@ Next steps:
 Read README.md and ../docs/DEPLOYMENT.md for the radio setup, range test and
 commissioning checklist.
 NEXT
+

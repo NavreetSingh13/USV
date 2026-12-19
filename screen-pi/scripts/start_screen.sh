@@ -1,4 +1,4 @@
-#!/bin/bash
+﻿#!/bin/bash
 # Screen Pi startup script
 # Run this on the remote/screen Raspberry Pi to start the kiosk
 #
@@ -8,7 +8,10 @@
 #   ./start_screen.sh --headless --duration=60  # Headless for 60 seconds
 #   ./start_screen.sh --use-gpio                # Enable physical GPIO buttons
 #   ./start_screen.sh --dry-run                 # Check config and link budget
-#   ./start_screen.sh --boat-ip=192.168.50.20   # Override boat IP
+#   ./start_screen.sh --boat-ip=IP_OR_HOST      # Override boat address (or "auto")
+#
+# Optional env:
+#   USV_ENSURE_HOTSPOT=1   Also configure the local hotspot (only for hotspot mode)
 
 set -e
 
@@ -102,7 +105,7 @@ for arg in "$@"; do
             echo "  --duration=N         Run for N seconds then exit (for testing)"
             echo "  --log-level=L        Log level: DEBUG, INFO, WARNING, ERROR"
             echo "  --dry-run            Check config and link budget, don't start"
-            echo "  --boat-ip=IP         Override boat IP address"
+            echo "  --boat-ip=IP         Override boat IP/hostname (or 'auto')"
             echo "  --screen-config=PATH Screen config file (default: config/screen.yaml)"
             echo "  --ground-config=PATH Ground station config (default: from screen config)"
             echo "  --help               Show this help"
@@ -119,15 +122,16 @@ fi
 
 # The boat IP override is applied in Python, so no temporary config is needed.
 if [ -n "$BOAT_IP" ]; then
-    echo "Overriding boat IP to: ${BOAT_IP#--boat-ip=}"
+    echo "Overriding boat address to: ${BOAT_IP#--boat-ip=}"
 fi
 
-# Ensure the USV hotspot is configured (idempotent). This keeps the screen IP
-# stable (192.168.50.10) and the SSID as USV_NETWORK on every boot.
-# (The usv-hotspot.service also does this at boot; this is a safe fallback.)
-if command -v nmcli >/dev/null 2>&1 && [ -x "${SCREEN_PI_DIR}/scripts/setup_hotspot.sh" ]; then
-    echo "Ensuring USV hotspot (USV_NETWORK, 192.168.50.10)..."
-    bash "${SCREEN_PI_DIR}/scripts/setup_hotspot.sh" || echo "Warning: hotspot setup failed (continuing; check NetworkManager)"
+# Optional: configure hotspot only when explicitly requested (hotspot mode).
+# Do NOT force hotspot during same-Wi-Fi testing.
+if [ "${USV_ENSURE_HOTSPOT:-0}" = "1" ]; then
+    if command -v nmcli >/dev/null 2>&1 && [ -x "${SCREEN_PI_DIR}/scripts/setup_hotspot.sh" ]; then
+        echo "Ensuring USV hotspot (requested via USV_ENSURE_HOTSPOT=1)..."
+        bash "${SCREEN_PI_DIR}/scripts/setup_hotspot.sh" || echo "Warning: hotspot setup failed (continuing; check NetworkManager)"
+    fi
 fi
 
 echo "Starting Screen Pi kiosk..."

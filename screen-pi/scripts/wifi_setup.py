@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """USV Wi-Fi Setup: NetworkManager-based Wi-Fi onboarding for Raspberry Pi.
 
 Supports DHCP and per-network static IPv4 profiles. Only use Static IPv4 when
@@ -161,7 +161,7 @@ class WifiSetup(tk.Tk):
         pw = tk.Frame(self, bg=bg)
         pw.pack(fill="x", padx=16, pady=7)
         tk.Label(pw, text="Password", bg=bg, fg=muted).pack(side="left")
-        self.pw_entry = tk.Entry(pw, textvariable=self.password, show="•",
+        self.pw_entry = tk.Entry(pw, textvariable=self.password, show="â€¢",
                                  bg=panel, fg=fg, insertbackground=fg, relief="flat")
         self.pw_entry.pack(side="left", fill="x", expand=True, padx=10)
         self.pw_entry.bind("<Return>", lambda _e: self.connect())
@@ -178,8 +178,8 @@ class WifiSetup(tk.Tk):
 
         fields = tk.Frame(ipbox, bg=bg)
         fields.pack(fill="x", pady=(8, 0))
-        self.add_field(fields, "IP address/prefix", self.address, 0, "e.g. 192.168.1.20/24")
-        self.add_field(fields, "Gateway", self.gateway, 1, "e.g. 192.168.1.1")
+        self.add_field(fields, "IP address/prefix", self.address, 0, "e.g. <IP>/<prefix>")
+        self.add_field(fields, "Gateway", self.gateway, 1, "e.g. <gateway>")
         self.add_field(fields, "DNS servers", self.dns, 2, "Optional; comma-separated")
         tk.Label(ipbox, text=(
             "Warning: use Static IPv4 only when the network administrator has approved "
@@ -242,7 +242,7 @@ class WifiSetup(tk.Tk):
             self.pw_entry.focus_set()
 
     def refresh(self) -> None:
-        self.status.set("Scanning for Wi-Fi networks…")
+        self.status.set("Scanning for Wi-Fi networksâ€¦")
         self.update_idletasks()
         for item in self.tree.get_children():
             self.tree.delete(item)
@@ -282,7 +282,7 @@ class WifiSetup(tk.Tk):
                 return
 
         self.connect_btn.configure(state=tk.DISABLED)
-        self.status.set(f"Connecting to {ssid}…")
+        self.status.set(f"Connecting to {ssid}â€¦")
         self.update_idletasks()
         args = ["nmcli", "--wait", "35", "device", "wifi", "connect", ssid]
         if password:
@@ -323,7 +323,7 @@ class WifiSetup(tk.Tk):
             self.update_addresses()
             return
 
-        self.status.set("Applying IP profile; network may briefly reconnect…")
+        self.status.set("Applying IP profile; network may briefly reconnectâ€¦")
         self.update_idletasks()
         rc, output = run(["nmcli", "--wait", "30", "connection", "up", "id", profile],
                          timeout=40)
