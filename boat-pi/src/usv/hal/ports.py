@@ -299,6 +299,7 @@ class LgpioPwmOutput:
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
         # Bit-bang fallback state (used only when tx_servo is unsupported).
+        self._use_tx_servo = False
         self._period_s = 1.0 / max(1, self._freq)
         self._pulse_s = 0.0
         self._active = False

@@ -40,7 +40,10 @@ def test_acquire_fails_on_gnss_fault():
 def test_acquire_fails_with_too_few_samples_soon():
     hw = SimulatedHardware(seed=3)
     gnss = SimGNSS(hw)
-    acq = HomeAcquisitor(gnss, _cfg(min_samples=50))
+    acq = HomeAcquisitor(
+        gnss,
+        _cfg(min_samples=50, sample_interval_s=0.02),
+    )
     # Small max_duration -> can't gather 50 samples
     result = acq.acquire(max_duration_s=0.5)
     assert result.home is None

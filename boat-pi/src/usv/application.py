@@ -469,58 +469,53 @@ class Application:
         )
 
     def _telemetry_payload(self) -> dict[str, Any]:
-        """Full telemetry body: canonical flat fields + mission + comms.
+        """Build the compact canonical telemetry body for the ground station.
 
-        The flat keys are the contract shared with ``screen_pi``. The older
-        display-state keys are kept alongside them so a console running an
-        older build still shows position/battery instead of blanks; new code
-        reads the canonical names.
+        Keep navigation, mission, propulsion-state and manual-control fields
+        required by the ground-station parser. Duplicate display-state aliases
+        and verbose mission metadata are intentionally omitted.
         """
         d = self._build_display_state()
-        payload: dict[str, Any] = d.to_dict()
-
         mission = self.mission
         executor = self.executor
+        home = self.home
+
         has_fix = d.fix_type not in ("NO_FIX", "NONE", "") and not (
             abs(d.latitude) < 1e-9 and abs(d.longitude) < 1e-9
         )
 
-        home = self.home
-        payload.update(
-            {
-                "schema": TELEMETRY_SCHEMA_VERSION,
-                "state": d.app_state,
-                "armed": d.app_state in _ARMED_APP_STATES,
-                "mission_id": mission.id if mission is not None else "-",
-                "mission_state": d.mission_state,
-                "waypoint_index": d.current_waypoint,
-                "waypoint_total": d.total_waypoints,
-                "lat": d.latitude if has_fix else None,
-                "lon": d.longitude if has_fix else None,
-                "fix_type": d.fix_type,
-                "satellites": d.satellites,
-                "hdop": d.hdop,
-                "speed_mps": d.speed_mps,
-                "heading_deg": d.heading_deg,
-                "home_lat": home.latitude if home is not None and home.valid else None,
-                "home_lon": home.longitude if home is not None and home.valid else None,
-                "home_distance_m": d.home_distance_m,
-                "cte_m": executor.cte_m if executor is not None else None,
-                "thruster_left_pct": d.left_thrust_pct,
-                "thruster_right_pct": d.right_thrust_pct,
-                "battery_v": d.battery_voltage if self.battery is not None else None,
-            }
-        )
-        payload["mission"] = self._mission_telemetry()
-        payload["manual"] = {
-            "active": d.manual_active,
-            "throttle_pct": d.manual_throttle_pct,
-            "steering_pct": d.manual_steering_pct,
-            "command_age_s": d.manual_command_age_s,
-            "timed_out": d.manual_timed_out,
+        payload: dict[str, Any] = {
+            "schema": TELEMETRY_SCHEMA_VERSION,
+            "state": d.app_state,
+            "mission": self._mission_telemetry(),
+            "armed": d.app_state in _ARMED_APP_STATES,
+            "mission_id": mission.id if mission is not None else "-",
+            "mission_state": d.mission_state,
+            "waypoint_index": d.current_waypoint,
+            "waypoint_total": d.total_waypoints,
+            "comms": self._link.snapshot() if self._link is not None else {},
+            "lat": d.latitude if has_fix else None,
+            "lon": d.longitude if has_fix else None,
+            "fix_type": d.fix_type,
+            "satellites": d.satellites,
+            "hdop": d.hdop,
+            "speed_mps": d.speed_mps,
+            "heading_deg": d.heading_deg,
+            "home_lat": home.latitude if home is not None and home.valid else None,
+            "home_lon": home.longitude if home is not None and home.valid else None,
+            "home_distance_m": d.home_distance_m,
+            "cte_m": executor.cte_m if executor is not None else None,
+            "thruster_left_pct": d.left_thrust_pct,
+            "thruster_right_pct": d.right_thrust_pct,
+            "battery_v": d.battery_voltage if self.battery is not None else None,
+            "manual": {
+                "active": d.manual_active,
+                "throttle_pct": d.manual_throttle_pct,
+                "steering_pct": d.manual_steering_pct,
+                "command_age_s": d.manual_command_age_s,
+                "timed_out": d.manual_timed_out,
+            },
         }
-        link = self._link
-        payload["comms"] = link.snapshot() if link is not None else {}
         return payload
 
     def _mission_telemetry(self) -> dict[str, Any]:
