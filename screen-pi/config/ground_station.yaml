@@ -1,25 +1,16 @@
-# Screen Pi Ground Station Configuration
-# 
-# This MUST match the boat's link configuration exactly.
-# When using WiFi HaLow, both Pis must be on the same HaLow network
-# with static IPs configured in wifi_halow.yaml
+﻿# Screen Pi Ground Station Configuration
+#
+# Same-Wi-Fi / auto-discovery mode (no hardcoded addresses).
+# Keep ports identical on both Pis.
 
 config_version: 1
 
 ground_station:
-  # ---- addressing ---------------------------------------------------- #
-  # USV hotspot network (Screen Pi creates AP "USV_NETWORK", Boat Pi joins).
-  #   Screen Pi (hotspot/gateway): 192.168.50.10
-  #   Boat Pi  (static client):    192.168.50.20
-  # Pinned to the Boat Pi's real static IP (set by boat_pi/scripts/setup_network.sh
-  # on every boot) for deterministic startup with no discovery dependency.
-  boat_host: "192.168.50.20"
-  bind_ip: "0.0.0.0"            # Listen on all interfaces for boat telemetry/acks
-  
-  # WiFi HaLow IPs (used when wifi_halow.enabled: true on boat)
-  # boat_host_halow: "192.168.50.20"
-  # bind_ip_halow: "0.0.0.0"
-  
+  # Boat address. Use "auto" to discover from incoming boat telemetry on the same LAN/Wi-Fi.
+  # You may also set a literal IP/hostname via --boat-ip or this field when needed.
+  boat_host: "auto"
+  bind_ip: "0.0.0.0"
+
   # All four must match the boat's link: section exactly.
   telemetry_port: 14550
   command_port: 14551
@@ -30,11 +21,6 @@ ground_station:
   ping_interval_s: 1.0
   stale_telemetry_s: 2.0
   link_loss_timeout_s: 6.0
-  
-  # HaLow-specific (longer timeouts for higher latency)
-  # ping_interval_s_halow: 2.0
-  # stale_telemetry_s_halow: 5.0
-  # link_loss_timeout_s_halow: 15.0
 
   # ---- command reliability --------------------------------------------- #
   ack_timeout_s: 0.5
@@ -53,11 +39,6 @@ ground_station:
   video_startial_s: 2.0
   video_requested_quality: 50
   video_requested_width: 320
-  
-  # HaLow video settings (lower bandwidth)
-  # video_max_fps_halow: 3.0
-  # video_requested_quality_halow: 40
-  # video_requested_width_halow: 320
 
   # ---- display ------------------------------------------------------------ #
   ui_refresh_ms: 200
@@ -77,14 +58,9 @@ ground_station:
   arm_requires_ack: true
 
   # ---- attended manual control ------------------------------------------------ #
-  # The boat clamps again with its own limits; these bound what the console
-  # will even send. manual_send_hz is a heartbeat: the boat stops if fresh
-  # setpoints stop arriving, so the console repeats the newest one at this
-  # rate. There is no retry queue.
   manual_max_throttle_pct: 60.0
   manual_max_steering_pct: 60.0
   manual_send_hz: 10.0
 
   # ---- WiFi HaLow mode ------------------------------------------------------- #
-  # When true, uses HaLow IPs and timeouts from *_halow fields above
   halow_mode: false

@@ -1,5 +1,5 @@
-#!/usr/bin/env bash
-# Boat Pi bring-up for the USV stack + automatic USV_NETWORK connection.
+﻿#!/usr/bin/env bash
+# Boat Pi bring-up for the USV stack (same-Wi-Fi or optional hotspot mode).
 #
 # Run on the boat Pi (Raspberry Pi OS Bookworm or later):
 #     sudo bash scripts/setup_pi.sh
@@ -9,7 +9,7 @@
 #   2. Installs runtime packages (incl. NetworkManager).
 #   3. Grants gpio/i2c/spi/video/dialout groups.
 #   4. Installs + enables usv-network.service so the boat auto-connects to
-#      the Screen Pi hotspot (USV_NETWORK, static 192.168.50.20) on every boot.
+#      the configured Wi-Fi (set USV_HOTSPOT_SSID/PSK/USV_BOAT_IP env vars).
 #
 # After it finishes: reboot.
 set -euo pipefail
@@ -49,14 +49,14 @@ TARGET_USER="${SUDO_USER:-$USER}"
 usermod -a -G gpio,i2c,spi,video,dialout "$TARGET_USER" || true
 
 # ---------------------------------------------------------------- network #
-log "configuring automatic connection to Screen Pi hotspot (USV_NETWORK)"
+log "configuring network profile (same-Wi-Fi use DHCP/manual as needed; hotspot mode uses env vars)"
 chmod +x "${PROJECT_ROOT}/scripts/setup_network.sh" \
          "${PROJECT_ROOT}/scripts/start_boat.sh" \
          "${PROJECT_ROOT}/scripts/install_service.sh" || true
 
 cat > /etc/systemd/system/usv-network.service <<EOF
 [Unit]
-Description=USV Boat network (connect to USV_NETWORK)
+Description=USV Boat network (optional profile)
 Wants=NetworkManager.service
 After=NetworkManager.service
 Before=usv-boat.service
@@ -87,5 +87,6 @@ echo "Post-boot verifications:"
 echo "    ls -l /dev/ttyAMA0"
 echo "    i2cdetect -y 1"
 echo "    nmcli -t -f NAME,DEVICE connection show --active   # should show usv-network on wlan0"
-echo "    ip -4 addr show wlan0                              # should show 192.168.50.20/24"
-echo "    ping -c 2 192.168.50.10                            # screen pi (hotspot gateway)"
+echo "    ip -4 addr show wlan0                              # verify boat IP on same Wi-Fi"
+echo "    ping -c 2 <SCREEN_PI_IP>                           # screen pi on same Wi-Fi"
+

@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+﻿#!/usr/bin/env bash
 # Install the Screen Pi kiosk so it starts without a terminal.
 #
 # Run once on the Screen Pi:
@@ -75,14 +75,14 @@ systemctl enable --now usv-internet.service
 systemctl start usv-internet.service || warn "internet uplink not configured yet (will retry on boot)"
 
 # --------------------------------------------------------------- hotspot #
-log "installing usv-hotspot.service (SSID=USV_NETWORK, IP=192.168.50.10)"
+log "installing usv-hotspot.service (optional hotspot mode; skip for same-Wi-Fi test)"
 chmod +x "${PROJECT_ROOT}/scripts/setup_hotspot.sh" \
          "${PROJECT_ROOT}/scripts/start_screen.sh" \
          "${PROJECT_ROOT}/scripts/wifi_setup.py" \
          "${PROJECT_ROOT}/scripts/install_service.sh" || true
 cat > /etc/systemd/system/usv-hotspot.service <<EOF
 [Unit]
-Description=USV Screen hotspot (USV_NETWORK)
+Description=USV Screen hotspot (optional)
 Wants=NetworkManager.service
 After=NetworkManager.service usv-internet.service
 
@@ -183,7 +183,7 @@ chmod +x "${DESKTOP_DIR}/usv-wifi-setup.desktop" \
 # gio needs the user's session bus, which is not present during an SSH install.
 for icon in "${DESKTOP_DIR}/usv-kiosk.desktop" "${DESKTOP_DIR}/usv-wifi-setup.desktop"; do
   sudo -u "${TARGET_USER}" gio set "${icon}" metadata::trusted true 2>/dev/null \
-    || warn "could not mark ${icon##*/} trusted; right-click → Allow Launching"
+    || warn "could not mark ${icon##*/} trusted; right-click â†’ Allow Launching"
 done
 
 # ---------------------------------------------------------------- service #
@@ -210,3 +210,4 @@ $(printf '\033[32mScreen Pi autostart installed.\033[0m')
       sudo reboot
 
 NEXT
+

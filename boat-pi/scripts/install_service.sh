@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+﻿#!/usr/bin/env bash
 # Install the Boat Pi stack as a boot service.
 #
 # Run once on the Boat Pi:
@@ -49,10 +49,10 @@ chmod +x "${PROJECT_ROOT}/scripts/start_boat.sh" \
          "${PROJECT_ROOT}/scripts/install_service.sh" || true
 
 # ---------------------------------------------------------------- network #
-log "installing usv-network.service (auto-connect to USV_NETWORK, static 192.168.50.20)"
+log "installing usv-network.service (optional network profile; skip for same-Wi-Fi DHCP test)"
 cat > /etc/systemd/system/usv-network.service <<EOF
 [Unit]
-Description=USV Boat network (connect to USV_NETWORK)
+Description=USV Boat network (optional profile)
 Wants=NetworkManager.service
 After=NetworkManager.service
 Before=usv-boat.service
@@ -114,3 +114,4 @@ $(printf '\033[32mBoat Pi service installed and started.\033[0m')
   It starts automatically on every boot; no terminal is needed.
 
 NEXT
+

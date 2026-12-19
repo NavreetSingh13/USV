@@ -94,8 +94,7 @@ def validate_static(address: str, gateway: str, dns: str) -> tuple[str, str, str
         gw = ipaddress.ip_address(gateway.strip())
     except ValueError as exc:
         raise ValueError(
-            "Enter a valid IPv4 address/prefix (for example 192.168.1.20/24) "
-            "and gateway (for example 192.168.1.1)."
+            "Enter a valid IPv4 address/prefix and gateway (example format: <ip>/<prefix>, <gateway>).
         ) from exc
     if interface.version != 4 or gw.version != 4:
         raise ValueError("Only IPv4 settings are supported.")
@@ -354,3 +353,8 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+
+
+

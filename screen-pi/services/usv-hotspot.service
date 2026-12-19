@@ -1,11 +1,13 @@
-[Unit]
-Description=USV Screen hotspot (USV_NETWORK)
-Wants=NetworkManager.service usv-internet.service
-After=NetworkManager.service usv-internet.service
-Before=usv-screen.service
+﻿[Unit]
+Description=USV Screen hotspot (optional - not needed for same-Wi-Fi test)
+Wants=NetworkManager.service
+After=NetworkManager.service
 
 [Service]
 Type=oneshot
+Environment=USV_HOTSPOT_SSID=
+Environment=USV_HOTSPOT_PSK=
+Environment=USV_SCREEN_IP_CIDR=
 ExecStart=/home/pi/usv/screen-pi/scripts/setup_hotspot.sh
 RemainAfterExit=yes
 TimeoutStartSec=60

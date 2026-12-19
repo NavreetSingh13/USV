@@ -1,11 +1,11 @@
-#!/usr/bin/env bash
+﻿#!/usr/bin/env bash
 # Install the Screen Pi stack as a boot service (alternative to desktop autostart).
 #
 # Run once on the Screen Pi:
 #     sudo bash scripts/install_service.sh
 #
 # Installs:
-#   - usv-hotspot.service      (creates USV_NETWORK, static 192.168.50.10)
+#   - usv-hotspot.service      (optional hotspot mode; not needed for same-Wi-Fi test)
 #   - usv-internet.service     (auto-configures internet uplink on eth0/USB Wi-Fi)
 #   - usv-screen.service       (runs kiosk; requires a display session - prefer install_autostart.sh)
 set -euo pipefail
@@ -46,7 +46,7 @@ chmod +x "${PROJECT_ROOT}/scripts/start_screen.sh" \
 log "installing usv-hotspot.service"
 cat > /etc/systemd/system/usv-hotspot.service <<EOF
 [Unit]
-Description=USV Screen hotspot (USV_NETWORK)
+Description=USV Screen hotspot (optional)
 Wants=NetworkManager.service
 After=NetworkManager.service
 
@@ -114,8 +114,8 @@ cat <<NEXT
 
 $(printf '\033[32mScreen Pi services installed.\033[0m')
 
-  Hotspot:  SSID=USV_NETWORK  Screen IP=192.168.50.10
-  Boat IP:  192.168.50.20 (set on boat by boat-pi/scripts/setup_network.sh)
+  Hotspot:  optional (disabled for same-Wi-Fi test; configure env vars if needed)
+  Boat:     discovered automatically (boat_host=auto) on same Wi-Fi
   Internet: Auto-detected on eth0 or USB Wi-Fi (usv-internet.service)
   Status:   systemctl status usv-hotspot usv-internet --no-pager
   Logs:     journalctl -u usv-screen -f
@@ -125,3 +125,5 @@ $(printf '\033[32mScreen Pi services installed.\033[0m')
   (install_autostart.sh also installs/enables the hotspot and internet.)
 
 NEXT
+
+

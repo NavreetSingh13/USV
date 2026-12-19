@@ -6,7 +6,7 @@
 #
 # What it does:
 #   - Installs system packages (NetworkManager, avahi, python deps)
-#   - Creates the USV hotspot (SSID USV_NETWORK, Screen IP 192.168.50.10)
+#   - (Optional) can configure hotspot mode (see setup_hotspot.sh)
 #   - Installs + enables usv-hotspot.service so hotspot comes up on every boot
 #   - Creates working dirs and validates config
 #
@@ -21,7 +21,7 @@ CONFIG="${PROJECT_ROOT}/config/ground_station.yaml"
 STATIC_IP=""
 
 # Legacy flag (kept for compatibility): the hotspot script already assigns
-# 192.168.50.10/24 to wlan0. Passing --static-ip is not required.
+# Hotspot mode uses setup_hotspot.sh env vars when enabled.
 if [[ "${1:-}" == "--static-ip" ]]; then
   STATIC_IP="${2:-}"
   if [[ -z "${STATIC_IP}" ]]; then
@@ -139,7 +139,7 @@ YAML
 fi
 
 # --------------------------------------------------------------- hotspot #
-log "configuring USV hotspot (SSID=USV_NETWORK, Screen IP=192.168.50.10)"
+log "configuring optional USV hotspot (only if you use hotspot mode)"
 chmod +x "${PROJECT_ROOT}/scripts/setup_hotspot.sh" \
          "${PROJECT_ROOT}/scripts/start_screen.sh" \
          "${PROJECT_ROOT}/scripts/wifi_setup.py" \
@@ -151,7 +151,7 @@ log "detecting and configuring internet uplink interface"
 bash "${PROJECT_ROOT}/scripts/setup_internet_uplink.sh" || warn "internet uplink setup had issues (will retry on boot)"
 cat > /etc/systemd/system/usv-hotspot.service <<EOF
 [Unit]
-Description=USV Screen hotspot (USV_NETWORK)
+Description=USV Screen hotspot (optional)
 Wants=NetworkManager.service
 After=NetworkManager.service
 
@@ -170,7 +170,7 @@ bash "${PROJECT_ROOT}/scripts/setup_hotspot.sh" || warn "hotspot did not start n
 
 # Legacy optional static IP override (non-hotspot setups).
 if [[ -n "${STATIC_IP}" ]]; then
-  IFACE="$(ip -o route get 192.168.50.20 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -1)"
+  IFACE="${USV_NET_IFACE:-wlan0}"
   [[ -n "${IFACE}" ]] || IFACE="wlan0"
   log "assigning ${STATIC_IP}/24 to ${IFACE} via systemd-networkd (legacy override)"
   cat > /etc/systemd/network/10-usv-halow.network <<NET
@@ -234,4 +234,6 @@ Next steps:
 Read README.md and ../docs/DEPLOYMENT.md for the radio setup, range test and
 commissioning checklist.
 NEXT
+
+
 

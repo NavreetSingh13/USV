@@ -1,4 +1,4 @@
-#!/bin/bash
+﻿#!/bin/bash
 # Master deployment script for the USV
 # Deploys boat_pi and screen_pi to their respective Raspberry Pis
 #
@@ -42,7 +42,7 @@ done
 
 if [ -z "$BOAT_TARGET" ] || [ -z "$SCREEN_TARGET" ]; then
     echo "ERROR: Both --boat and --screen targets are required"
-    echo "Example: ./deploy.sh --boat=pi@192.168.1.100 --screen=pi@192.168.1.101"
+    echo "Example: ./deploy.sh --boat=pi@<boat-host-or-ip> --screen=pi@<screen-host-or-ip>"
     exit 1
 fi
 
@@ -179,3 +179,6 @@ echo "   login, and 'USV Wi-Fi Setup' on the desktop joins a network."
 echo "5. Check logs:"
 echo "   Boat:   ssh $BOAT_TARGET 'journalctl -u usv-boat -f'"
 echo "   Screen: ssh $SCREEN_TARGET 'tail -f /home/pi/usv/screen_pi/logs/kiosk.log'"
+
+
+

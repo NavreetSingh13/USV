@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+﻿#!/usr/bin/env bash
 # Screen Pi: Auto-detect and configure internet uplink interface.
 #
 # This script runs at boot and on setup to ensure internet connectivity
@@ -9,7 +9,7 @@
 #   2. USB Wi-Fi adapter (wlan1, wlan2, etc.) - if not used for hotspot
 #   3. Built-in wlan0 ONLY if concurrent AP+STA is supported (rare on Pi)
 #
-# The hotspot MUST use wlan0 at 192.168.50.10/24 for deterministic Boat Pi connection.
+# Hotspot mode (optional) uses a configured interface; same-Wi-Fi test does not require hotspot.
 
 set -euo pipefail
 

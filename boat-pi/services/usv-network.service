@@ -1,16 +1,18 @@
-[Unit]
-Description=USV Boat network (connect to USV_NETWORK)
+﻿[Unit]
+Description=USV Boat network profile (optional - not needed for same-Wi-Fi DHCP test)
 Wants=NetworkManager.service
 After=NetworkManager.service
 Before=usv-boat.service
 
 [Service]
 Type=oneshot
+Environment=USV_HOTSPOT_SSID=
+Environment=USV_HOTSPOT_PSK=
+Environment=USV_BOAT_IP_CIDR=
 ExecStart=/home/pi/usv/boat-pi/scripts/setup_network.sh
 RemainAfterExit=yes
-# Don't fail boot if hotspot not up yet; NM autoconnect will handle it.
-SuccessExitStatus=0 1 2 3 4 5 6 7 8 9 10
 TimeoutStartSec=60
+SuccessExitStatus=0 1 2 3 4 5 6 7 8 9 10
 
 [Install]
 WantedBy=multi-user.target
